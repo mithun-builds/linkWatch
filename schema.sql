@@ -24,5 +24,12 @@ CREATE TABLE IF NOT EXISTS events (
   is_bot   INTEGER NOT NULL DEFAULT 0    -- 1 = scanner/bot by user-agent signature
 );
 
+-- Default resume_url / linkedin_url the /cv and /in links point to.
+-- Set these from the dashboard Settings panel; no redeploy needed.
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_slug ON events (slug);
 CREATE INDEX IF NOT EXISTS idx_events_ts   ON events (ts);

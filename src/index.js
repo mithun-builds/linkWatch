@@ -43,6 +43,9 @@ export default {
         if (path === "/admin/init" && request.method === "GET") {
           return await initDb(env, auth);
         }
+        if (path === "/admin/settings" && request.method === "POST") {
+          return await saveSettings(request, env, auth);
+        }
         if (path === "/dashboard" && request.method === "GET") {
           return await dashboard(env, auth);
         }
@@ -81,19 +84,25 @@ export default {
 // ---------------------------------------------------------------------------
 
 async function handleHit(request, env, ctx, slug, kind) {
+  // Default targets come from the dashboard Settings panel (stored in D1),
+  // falling back to wrangler.toml vars if you never set them in the UI.
+  const settings = await getSettings(env);
+  const defResume = settings.resume_url || env.RESUME_URL;
+  const defLinkedin = settings.linkedin_url || env.LINKEDIN_URL;
+
   const rec = await env.DB.prepare("SELECT * FROM recipients WHERE slug = ?")
     .bind(slug)
     .first();
 
   // Unknown slug: redirect to the default target anyway (so a stray/old link still
   // lands somewhere sensible) but log nothing.
-  const fallback = kind === "cv" ? env.RESUME_URL : env.LINKEDIN_URL;
+  const fallback = kind === "cv" ? defResume : defLinkedin;
   if (!rec) return redirect(fallback || "/");
 
   const target =
     kind === "cv"
-      ? rec.resume_url || env.RESUME_URL
-      : rec.linkedin_url || env.LINKEDIN_URL;
+      ? rec.resume_url || defResume
+      : rec.linkedin_url || defLinkedin;
 
   // Log in the background so the redirect is instant.
   ctx.waitUntil(logEvent(request, env, slug, kind));
@@ -232,10 +241,33 @@ async function initDb(env, auth) {
     `CREATE TABLE IF NOT EXISTS events (
       id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, kind TEXT NOT NULL, ts INTEGER NOT NULL,
       ip_hash TEXT, ua TEXT, referer TEXT, country TEXT, is_bot INTEGER NOT NULL DEFAULT 0)`,
+    `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
     `CREATE INDEX IF NOT EXISTS idx_events_slug ON events (slug)`,
     `CREATE INDEX IF NOT EXISTS idx_events_ts ON events (ts)`,
   ];
   for (const s of stmts) await env.DB.prepare(s).run();
+  return withAuthCookie(redirectTo("/dashboard"), auth);
+}
+
+async function getSettings(env) {
+  try {
+    const rows = (await env.DB.prepare("SELECT key, value FROM settings").all()).results || [];
+    const out = {};
+    for (const r of rows) out[r.key] = r.value;
+    return out;
+  } catch (_) {
+    return {};
+  }
+}
+
+async function saveSettings(request, env, auth) {
+  const form = await request.formData();
+  const resume = (form.get("resume_url") || "").toString().trim();
+  const linkedin = (form.get("linkedin_url") || "").toString().trim();
+  const upsert =
+    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
+  await env.DB.prepare(upsert).bind("resume_url", resume).run();
+  await env.DB.prepare(upsert).bind("linkedin_url", linkedin).run();
   return withAuthCookie(redirectTo("/dashboard"), auth);
 }
 
@@ -304,6 +336,8 @@ function redirectTo(location) {
 
 async function dashboard(env, auth) {
   const recipients = (await env.DB.prepare("SELECT * FROM recipients ORDER BY created_at DESC").all()).results || [];
+  const settings = await getSettings(env);
+  const needLinks = !settings.resume_url;
 
   // Aggregate events per (slug, kind). "Human" excludes bots and the first-minute
   // scanner window after you mark a link sent.
@@ -347,6 +381,16 @@ async function dashboard(env, auth) {
           <span><b>${opened}</b> opened the resume</span>
         </div>
       </div>
+
+      <details class="card addbox"${needLinks ? " open" : ""}>
+        <summary>⚙ Resume &amp; LinkedIn links${needLinks ? ' <span class="pill warn">set these first</span>' : ""}</summary>
+        <form method="POST" action="/admin/settings" class="grid">
+          <label>Resume link <span class="muted">(paste your Google Drive share link)</span><input class="in" name="resume_url" value="${esc(settings.resume_url || "")}" placeholder="https://drive.google.com/file/d/.../view"></label>
+          <label>LinkedIn URL<input class="in" name="linkedin_url" value="${esc(settings.linkedin_url || "")}" placeholder="https://www.linkedin.com/in/you"></label>
+          <button class="btn primary" type="submit">Save links</button>
+        </form>
+        <p class="muted small" style="margin:10px 0 0">These are the defaults every /cv and /in link points to. Paste a Drive "Anyone with the link" share URL — no need to redeploy. Override per person in Add recipient below.</p>
+      </details>
 
       <details class="card addbox">
         <summary>+ Add recipient</summary>

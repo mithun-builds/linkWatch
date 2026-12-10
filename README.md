@@ -43,12 +43,12 @@ Copy the `database_id` it prints into `wrangler.toml` (replace `REPLACE_WITH_D1_
 npm run db:init
 ```
 
-### 4. Point the redirects at your real URLs
+### 4. (Optional) Fallback URLs in config
 
-In `wrangler.toml`, set:
-
-- `RESUME_URL` → the public URL of your resume PDF (host it on Google Drive "anyone with link", Dropbox, R2, or anywhere that serves the PDF directly)
-- `LINKEDIN_URL` → your LinkedIn profile URL
+You'll normally set the resume and LinkedIn links **from the dashboard** after deploy
+(see step 7) — no redeploy needed to change them. The `RESUME_URL` / `LINKEDIN_URL`
+values in `wrangler.toml` are only fallbacks used until you save links in the dashboard,
+so you can leave them as-is for now.
 
 ### 5. Set your secrets
 
@@ -65,9 +65,20 @@ npm run deploy
 
 Wrangler prints your URL, e.g. `https://linkwatch.<you>.workers.dev`.
 
-### 7. Open the dashboard
+### 7. Open the dashboard and set your links
 
-Go to `https://linkwatch.<you>.workers.dev/dashboard`, enter your `ADMIN_TOKEN`, and add your first recipient.
+Go to `https://linkwatch.<you>.workers.dev/dashboard` and enter your `ADMIN_TOKEN`.
+
+In the **⚙ Resume & LinkedIn links** panel at the top, paste:
+
+- **Resume link** — your Google Drive share URL. In Drive: right-click the PDF → Share →
+  *Anyone with the link* → *Viewer* → Copy link. Paste it as-is (the `.../view` link opens
+  Google's in-browser PDF viewer; or use `https://drive.google.com/uc?export=download&id=FILE_ID`
+  to hand over the file directly).
+- **LinkedIn URL** — your profile.
+
+Save. Every `/cv` and `/in` link now points there — change it anytime from this panel, no
+redeploy. Then add your first recipient below.
 
 ---
 
