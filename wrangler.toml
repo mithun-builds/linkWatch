@@ -11,7 +11,7 @@ DEFAULT_URL = ""
 [[d1_databases]]
 binding = "DB"
 database_name = "linkwatch"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "6c2c1469-f5a5-4410-9b2d-12f341b7737a"
 
 # Secrets (set with `wrangler secret put`, NOT here):
 #   ADMIN_TOKEN  -> password for /dashboard and admin actions
