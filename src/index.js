@@ -468,14 +468,16 @@ async function dashboard(request, env, auth) {
         ? `<div class="card empty"><div class="empty-ic">${ICON.eye}</div><div class="empty-t">No links yet</div><div class="muted">Create your first tracked link to start tracking opens.</div><div style="margin-top:16px"><button type="button" class="btn primary" data-open-new>${ICON.plus}<span>New tracked link</span></button></div></div>`
         : `<div class="toolbar">
             <div class="search">${ICON.search}<input class="in" id="q" placeholder="Search links…" autocomplete="off"></div>
-            ${groups.length ? `<div class="selwrap"><select id="fgroup"><option value="">All groups</option>${groups
-              .map((g) => `<option value="${esc(g)}">${esc(g)}</option>`)
-              .join("")}</select></div>` : ""}
-            <div class="segs" id="fstatus">
-              <button class="seg on" data-f="all">All</button>
-              <button class="seg" data-f="opened">Opened</button>
-              <button class="seg" data-f="new">Not opened</button>
-              <button class="seg" data-f="fwd">Forwarded</button>
+            <div class="filters">
+              <div class="segs" id="fstatus">
+                <button class="seg on" data-f="all">All</button>
+                <button class="seg" data-f="opened">Opened</button>
+                <button class="seg" data-f="new">Not opened</button>
+                <button class="seg" data-f="fwd">Forwarded</button>
+              </div>
+              ${groups.length ? `<div class="selwrap"><select id="fgroup"><option value="">All groups</option>${groups
+                .map((g) => `<option value="${esc(g)}">${esc(g)}</option>`)
+                .join("")}</select></div>` : ""}
             </div>
           </div>
           <div class="cards" id="cards">${cards}</div>
@@ -531,8 +533,6 @@ function renderCard(l, a, events, groups) {
   const linkPath = `/l/${l.slug}`;
   const dest = esc(l.destination || "");
   const activity = renderActivity(l, events || []);
-  const chips = [];
-  if (forwarded) chips.push(`<span class="chip warn">forwarded?</span>`);
   const grpOptions =
     `<option value=""${l.grp ? "" : " selected"}>No group</option>` +
     (groups || [])
@@ -545,7 +545,7 @@ function renderCard(l, a, events, groups) {
   }" data-forwarded="${forwarded ? 1 : 0}">
     <div class="lcard-top">
       <div class="lcard-id"><span class="dot${human ? " on" : ""}"></span><div class="lcard-head"><div class="lbl" title="${esc(l.label || "")}">${esc(l.label) || "(no label)"}</div>${
-    l.note ? `<div class="lcard-desc">${esc(l.note)}</div>` : ""
+    l.note ? `<div class="lcard-desc" title="${esc(l.note)}">${esc(l.note)}</div>` : ""
   }</div></div>
       <div class="lcard-act">
         <form method="POST" action="/admin/links/${l.slug}/group" class="grpform"><select name="group" class="grpsel${l.grp ? " set" : ""}" title="Group — change to re-file this link" onchange="this.form.submit()">${grpOptions}</select></form>
@@ -556,7 +556,7 @@ function renderCard(l, a, events, groups) {
         <form method="POST" action="/admin/links/${l.slug}/delete" onsubmit="return confirm('Delete &quot;${esc(l.label)}&quot; and its open history?')"><button class="icon-btn danger" title="Delete">${ICON.trash}</button></form>
       </div>
     </div>
-    ${chips.length ? `<div class="lcard-chips">${chips.join("")}</div>` : ""}
+    <div class="lcard-rule"></div>
     <div class="lcard-mid">
       <button class="copy" data-copy="${esc(linkPath)}" title="Copy tracked link"><span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span><code>/l/${esc(l.slug)}</code></button>
       <div class="destview"><span class="arrow">${ICON.arrowRight}</span><a class="destlink" href="${dest}" target="_blank" rel="noreferrer noopener" title="${dest}">${esc(hostOf(l.destination))}${ICON.external}</a></div>
@@ -935,17 +935,18 @@ function page(title, inner) {
   .chip.grp{color:var(--accent);background:var(--accent-soft)}
 
   /* Toolbar + filters */
-  .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:16px}
-  .search{position:relative;flex:1 1 240px;min-width:190px}
-  .search svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--muted)}
-  .search .in{padding-left:34px}
-  .segs{display:inline-flex;background:var(--tile);border:1px solid var(--line);border-radius:var(--r-sm);padding:3px;gap:2px}
-  .seg{border:none;background:transparent;color:var(--muted);font-family:inherit;font-size:12.5px;font-weight:500;padding:6px 12px;border-radius:7px;cursor:pointer;transition:.14s;white-space:nowrap}
+  .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:18px}
+  .search{position:relative;flex:1 1 260px;min-width:200px}
+  .search svg{position:absolute;left:13px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--muted);pointer-events:none}
+  .search .in{height:42px;padding:0 14px 0 38px;border-radius:11px}
+  .filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .segs{display:inline-flex;align-items:center;height:42px;box-sizing:border-box;background:var(--tile);border:1px solid var(--line);border-radius:11px;padding:4px;gap:3px}
+  .seg{border:none;background:transparent;color:var(--muted);font-family:inherit;font-size:12.5px;font-weight:500;padding:0 13px;height:100%;border-radius:8px;cursor:pointer;transition:.14s;white-space:nowrap;display:inline-flex;align-items:center}
   .seg:hover{color:var(--fg)}
   .seg.on{background:#fff;color:var(--accent);box-shadow:var(--shadow-sm)}
-  .selwrap{position:relative}
-  .selwrap select{appearance:none;-webkit-appearance:none;background:#fff;border:1px solid var(--line);border-radius:var(--r-sm);padding:9px 32px 9px 13px;font-family:inherit;font-size:12.5px;color:var(--fg);cursor:pointer;box-shadow:var(--shadow-sm)}
-  .selwrap::after{content:"";position:absolute;right:13px;top:50%;width:6px;height:6px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-75%) rotate(45deg);pointer-events:none}
+  .selwrap{position:relative;display:inline-flex}
+  .selwrap select{appearance:none;-webkit-appearance:none;height:42px;box-sizing:border-box;max-width:220px;background:#fff;border:1px solid var(--line);border-radius:11px;padding:0 34px 0 14px;font-family:inherit;font-size:12.5px;color:var(--fg);cursor:pointer;box-shadow:var(--shadow-sm);text-overflow:ellipsis}
+  .selwrap::after{content:"";position:absolute;right:14px;top:50%;width:6px;height:6px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-75%) rotate(45deg);pointer-events:none}
 
   /* Link cards (masonry positioned by JS; block fallback without JS) */
   .cards{position:relative}
@@ -958,12 +959,13 @@ function page(title, inner) {
   .lcard-id .dot{margin-top:6px}
   .lcard-head{min-width:0}
   .lcard .lbl{font-weight:600;font-size:15px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .lcard-desc{font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:5px;white-space:pre-line}
+  .lcard-desc{font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:5px;overflow-wrap:anywhere}
+  .lcard-rule{height:1px;background:var(--line);margin:-2px 0}
   .lcard-act{display:flex;align-items:center;gap:6px;flex:0 0 auto}
   .grpform{margin:0;display:flex}
-  .grpsel{appearance:none;-webkit-appearance:none;max-width:118px;border:1px solid var(--line);border-radius:999px;color:var(--muted);background-color:var(--tile);font-family:inherit;font-size:11.5px;font-weight:500;padding:5px 23px 5px 11px;cursor:pointer;transition:.14s;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4L5 6.5L7.5 4' fill='none' stroke='%236b7a6e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center}
+  .grpsel{appearance:none;-webkit-appearance:none;height:34px;box-sizing:border-box;max-width:122px;border:1px solid var(--line);border-radius:10px;color:var(--muted);background-color:#fff;font-family:inherit;font-size:12px;font-weight:500;padding:0 26px 0 12px;cursor:pointer;transition:.16s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:var(--shadow-sm);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4L5 6.5L7.5 4' fill='none' stroke='%236b7a6e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center}
   .grpsel.set{color:var(--accent);background-color:var(--accent-soft);border-color:transparent}
-  .grpsel:hover{border-color:var(--line2)}
+  .grpsel:hover{border-color:var(--line2);color:var(--accent)}
   .grpsel:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
   .lcard-chips{display:flex;flex-wrap:wrap}
   .lcard-mid{display:flex;flex-direction:column;align-items:stretch;gap:8px}
