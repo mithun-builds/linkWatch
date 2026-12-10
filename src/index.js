@@ -709,19 +709,18 @@ const ICON = {
 
 // Brand mark: a tilted "link" pill with a click spark — the pill colour follows
 // the theme (var --logo-mark), the spark stays brand crimson.
-// Link-pill "eye": the pill is both the link and the eye, a pulse runs through
-// it (opens over time), and a filled pupil sits at the centre (watching).
+// Link-pill with a pulse running through it: the pill is the link, the pulse
+// line is the opens/activity over time.
 const LOGO = `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <rect x="2.5" y="9" width="27" height="14" rx="7" fill="none" stroke="currentColor" stroke-width="2.6"/>
   <path d="M6 16 L11 16 L13.5 11.8 L16 16 L18.5 20.2 L21 16 L26 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="16" cy="16" r="2.7" fill="currentColor"/>
 </svg>`;
 
 // A legible badge version for the tab favicon (dark green badge, white mark).
 const FAVICON =
   "data:image/svg+xml," +
   encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1.5" y="1.5" width="29" height="29" rx="8.5" fill="#36513c"/><rect x="5" y="11" width="22" height="10" rx="5" fill="none" stroke="#ffffff" stroke-width="2.4"/><path d="M8 16 L12 16 L14 12.6 L16 16 L18 19.4 L20 16 L24 16" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="16" r="2.3" fill="#ffffff"/></svg>'
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1.5" y="1.5" width="29" height="29" rx="8.5" fill="#36513c"/><rect x="5" y="11" width="22" height="10" rx="5" fill="none" stroke="#ffffff" stroke-width="2.4"/><path d="M8 16 L12 16 L14 12.6 L16 16 L18 19.4 L20 16 L24 16" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
   );
 
 function tile(value, label, cls, icon) {
