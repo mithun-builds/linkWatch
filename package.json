@@ -5,6 +5,7 @@
   "description": "Tracked links with open analytics. One Cloudflare Worker + D1. Make a short link to any URL and see who opened it, when, and whether it was forwarded.",
   "type": "module",
   "scripts": {
+    "setup": "bash scripts/setup.sh",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "db:init": "wrangler d1 execute linkwatch --remote --file=./schema.sql",

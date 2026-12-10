@@ -7,6 +7,26 @@ Make a short link to **any** destination URL, share it (email, DM, a doc, a prof
 - `https://<you>.workers.dev/l/acme-deck` → logs the open, redirects to whatever URL you pointed it at
 - `/dashboard` → password-protected view of every link and its opens
 
+## Run your own — free, ~5 minutes
+
+Anyone can host their own copy. You just need a (free) **Cloudflare account** and **Node.js** — no servers, no credit card, no monthly cost on the free tier.
+
+**One command.** Fork or clone this repo, then from the project folder run:
+
+```bash
+npm run setup
+```
+
+It installs dependencies, logs you into Cloudflare, creates the database, generates an `IP_SALT`, asks you to set a dashboard password (`ADMIN_TOKEN`), creates the tables, and deploys. At the end you get your own `https://linkwatch.<you>.workers.dev` — open `/dashboard`, sign in, and create your first link.
+
+> Prefer to click? (the repo must be public for this)
+>
+> [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/mithun-builds/linkWatch)
+>
+> After the button finishes, set the `ADMIN_TOKEN` and `IP_SALT` secrets in the Cloudflare dashboard and run the one-time DB init (`npm run db:init`).
+
+Rather do it by hand? The step-by-step is below.
+
 ### Example uses
 
 - A **resume / portfolio PDF** sent to different companies (one link each → see who opened it)
