@@ -1,0 +1,19 @@
+name = "linkwatch"
+main = "src/index.js"
+compatibility_date = "2026-09-02"
+
+# Where a /cv/<slug> hit redirects to (your resume PDF).
+# Override per-recipient from the dashboard if you ever need to.
+[vars]
+RESUME_URL = "https://REPLACE-ME.example.com/mithun-resume.pdf"
+LINKEDIN_URL = "https://www.linkedin.com/in/REPLACE-ME"
+
+# D1 database binding. Fill database_id after `wrangler d1 create linkwatch`.
+[[d1_databases]]
+binding = "DB"
+database_name = "linkwatch"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+# Secrets (set with `wrangler secret put`, NOT here):
+#   ADMIN_TOKEN  -> password for /dashboard and admin actions
+#   IP_SALT      -> random string; salts the one-way hash of viewer IPs

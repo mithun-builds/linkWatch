@@ -1,0 +1,3 @@
+# Copy to .dev.vars for local `wrangler dev`. Do NOT commit .dev.vars.
+ADMIN_TOKEN = "pick-a-long-random-password"
+IP_SALT = "another-random-string"
