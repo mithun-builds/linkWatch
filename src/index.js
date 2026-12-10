@@ -1,4 +1,4 @@
-// linkWatch — tracked links with open analytics, on one Cloudflare Worker + D1.
+// LinkWatch — tracked links with open analytics, on one Cloudflare Worker + D1.
 //
 // Make a short link to ANY destination URL. Share it (email, DM, doc, anywhere).
 // GET /l/<slug> logs the open and redirects to the destination. The /dashboard
@@ -71,7 +71,7 @@ export default {
 
       // --- Root -------------------------------------------------------------
       if (path === "/" || path === "") {
-        return new Response("linkWatch is running. The dashboard is at /dashboard.", {
+        return new Response("LinkWatch is running. The dashboard is at /dashboard.", {
           status: 200,
           headers: { "content-type": "text/plain; charset=utf-8" },
         });
@@ -79,7 +79,7 @@ export default {
 
       return new Response("Not found", { status: 404 });
     } catch (err) {
-      return new Response("linkWatch error: " + (err && err.message ? err.message : String(err)), {
+      return new Response("LinkWatch error: " + (err && err.message ? err.message : String(err)), {
         status: 500,
         headers: { "content-type": "text/plain; charset=utf-8" },
       });
@@ -215,10 +215,10 @@ function timingSafeEqual(a, b) {
 
 function loginPage() {
   const body = page(
-    "linkWatch — sign in",
+    "LinkWatch — sign in",
     `<div class="login">
       <div class="card login-card">
-        <div class="brand center"><span class="logo-chip sm"><span class="logo">${LOGO}</span></span><span class="wm">linkWatch</span></div>
+        <div class="brand center"><span class="logo-chip sm"><span class="logo">${LOGO}</span></span><span class="wm">LinkWatch</span></div>
         <p class="muted center" style="margin:0 0 20px">Enter your admin password to open the tracker.</p>
         <form method="GET" action="/dashboard">
           <input class="in" type="password" name="token" placeholder="Admin password" autofocus required />
@@ -388,13 +388,13 @@ async function dashboard(request, env, auth) {
   const forwarded = links.filter((l) => (agg[l.slug]?.sources || 0) > 1).length;
 
   const body = page(
-    "linkWatch",
+    "LinkWatch",
     `<div class="wrap">
       <header class="hero">
         <div class="brand">
           <span class="logo-chip"><span class="logo">${LOGO}</span></span>
           <div>
-            <div class="wm">linkWatch</div>
+            <div class="wm">LinkWatch</div>
             <div class="tag">Tracked links · open analytics</div>
           </div>
         </div>
@@ -750,7 +750,7 @@ function page(title, inner) {
 <title>${esc(title)}</title>
 <link rel="icon" href="${FAVICON}">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
   /* Single light theme — sage/fern palette (DAD7CD · A3B18A · 588157) on white. */
   :root{
@@ -766,7 +766,7 @@ function page(title, inner) {
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--fg);
-    font-family:"Roboto",-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+    font-family:"Montserrat",-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
     font-size:14.5px;line-height:1.55;padding:28px 20px 56px;-webkit-font-smoothing:antialiased;
     background-image:radial-gradient(1100px 380px at 50% -150px,#e9f2e2 0%,rgba(255,255,255,0) 68%);background-repeat:no-repeat}
   a{color:var(--accent);text-decoration:none}

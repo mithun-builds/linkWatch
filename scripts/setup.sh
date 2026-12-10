@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
-# linkWatch one-command setup — stand up your own tracked-link tool on
+# LinkWatch one-command setup — stand up your own tracked-link tool on
 # Cloudflare's free tier. Run from the repo root with:  npm run setup
 #
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-echo "linkWatch setup — your own link tracker on Cloudflare (free tier)."
+echo "LinkWatch setup — your own link tracker on Cloudflare (free tier)."
 echo "You'll need a Cloudflare account and Node.js. Press Ctrl-C to bail anytime."
 echo
 

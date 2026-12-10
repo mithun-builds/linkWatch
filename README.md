@@ -1,4 +1,4 @@
-# linkWatch
+# LinkWatch
 
 Tracked links with open analytics, on one free Cloudflare Worker + D1.
 
