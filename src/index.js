@@ -54,8 +54,11 @@ export default {
         if (path === "/admin/links" && request.method === "POST") {
           return await addLink(request, env, auth);
         }
-        if ((m = path.match(/^\/admin\/links\/([A-Za-z0-9_-]+)\/(shared|delete)$/)) && request.method === "POST") {
+        if ((m = path.match(/^\/admin\/links\/([A-Za-z0-9_-]+)\/(shared|unshared|delete)$/)) && request.method === "POST") {
           return await linkAction(env, auth, m[1], m[2]);
+        }
+        if ((m = path.match(/^\/admin\/links\/([A-Za-z0-9_-]+)\/update$/)) && request.method === "POST") {
+          return await updateLink(request, env, auth, m[1]);
         }
         if ((m = path.match(/^\/admin\/links\/([A-Za-z0-9_-]+)\/destination$/)) && request.method === "POST") {
           return await updateDestination(request, env, auth, m[1]);
@@ -276,6 +279,8 @@ async function addLink(request, env, auth) {
 async function linkAction(env, auth, slug, action) {
   if (action === "shared") {
     await env.DB.prepare("UPDATE links SET shared_at = ? WHERE slug = ?").bind(Date.now(), slug).run();
+  } else if (action === "unshared") {
+    await env.DB.prepare("UPDATE links SET shared_at = NULL WHERE slug = ?").bind(slug).run();
   } else if (action === "delete") {
     await env.DB.prepare("DELETE FROM events WHERE slug = ?").bind(slug).run();
     await env.DB.prepare("DELETE FROM links WHERE slug = ?").bind(slug).run();
@@ -287,6 +292,20 @@ async function updateDestination(request, env, auth, slug) {
   const form = await request.formData();
   const destination = (form.get("destination") || "").toString().trim();
   await env.DB.prepare("UPDATE links SET destination = ? WHERE slug = ?").bind(destination, slug).run();
+  return withAuthCookie(redirectTo("/dashboard"), auth);
+}
+
+// Edit an existing link's details (label, destination, group, note) from the
+// same pop-out used to create one. Slug and open history are unchanged.
+async function updateLink(request, env, auth, slug) {
+  const form = await request.formData();
+  const label = (form.get("label") || "").toString().trim();
+  const destination = (form.get("destination") || "").toString().trim();
+  const grp = (form.get("group") || "").toString().trim() || null;
+  const note = (form.get("note") || "").toString().trim() || null;
+  await env.DB.prepare("UPDATE links SET label = ?, destination = ?, grp = ?, note = ? WHERE slug = ?")
+    .bind(label, destination, grp, note, slug)
+    .run();
   return withAuthCookie(redirectTo("/dashboard"), auth);
 }
 
@@ -417,8 +436,8 @@ async function dashboard(request, env, auth) {
       <div class="modal" id="newModal" aria-hidden="true">
         <div class="modal-backdrop" data-close></div>
         <div class="modal-card" role="dialog" aria-modal="true" aria-label="New tracked link">
-          <div class="modal-head"><h2>New tracked link</h2><button type="button" class="icon-btn" data-close aria-label="Close">${ICON.close}</button></div>
-          <form method="POST" action="/admin/links" class="grid">
+          <div class="modal-head"><h2 id="modalTitle">New tracked link</h2><button type="button" class="icon-btn" data-close aria-label="Close">${ICON.close}</button></div>
+          <form method="POST" action="/admin/links" class="grid" id="newForm">
             <label class="f-wide">Label <span class="hint">what or who it's for</span><input class="in" name="label" placeholder="Acme — pitch deck" required></label>
             <label class="f-wide">Destination URL <span class="hint">where the link redirects</span><input class="in" name="destination" type="url" placeholder="https://..." required></label>
             <details class="moreopts">
@@ -429,7 +448,7 @@ async function dashboard(request, env, auth) {
                 <label class="f-wide">Note <input class="in" name="note" placeholder="referred by X / follow up Fri"></label>
               </div>
             </details>
-            <div class="f-actions"><button class="btn primary" type="submit">${ICON.plus}<span>Create link</span></button></div>
+            <div class="f-actions"><button class="btn primary" type="submit">${ICON.plus}<span id="modalSubmit">Create link</span></button></div>
           </form>
         </div>
       </div>
@@ -515,8 +534,8 @@ function renderCard(l, a, events) {
     l.note ? `<div class="note">${esc(l.note)}</div>` : ""
   }</div></div>
       <div class="lcard-act">
-        <form method="POST" action="/admin/links/${l.slug}/shared"><button class="icon-btn${l.shared_at ? " on" : ""}" title="${
-    l.shared_at ? "Re-mark shared" : "Mark shared — starts the 60s scanner filter"
+        <form method="POST" action="/admin/links/${l.slug}/${l.shared_at ? "unshared" : "shared"}"><button class="icon-btn${l.shared_at ? " on" : ""}" title="${
+    l.shared_at ? "Shared — click to unmark" : "Mark shared — starts the 60s scanner filter"
   }">${ICON.send}</button></form>
         <form method="POST" action="/admin/links/${l.slug}/delete" onsubmit="return confirm('Delete &quot;${esc(l.label)}&quot; and its open history?')"><button class="icon-btn danger" title="Delete">${ICON.trash}</button></form>
       </div>
@@ -525,8 +544,7 @@ function renderCard(l, a, events) {
     <div class="lcard-mid">
       <button class="copy" data-copy="${esc(linkPath)}" title="Copy tracked link"><span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span><code>/l/${esc(l.slug)}</code></button>
       <span class="arrow">${ICON.arrowRight}</span>
-      <div class="destview"><a class="destlink" href="${dest}" target="_blank" rel="noreferrer noopener" title="${dest}">${esc(hostOf(l.destination))}${ICON.external}</a><button type="button" class="icon-btn sm" data-edit title="Edit destination">${ICON.edit}</button></div>
-      <form method="POST" action="/admin/links/${l.slug}/destination" class="editform"><input class="in dest" name="destination" value="${dest}"><button class="icon-btn sm on" title="Save destination">${ICON.check}</button></form>
+      <div class="destview"><a class="destlink" href="${dest}" target="_blank" rel="noreferrer noopener" title="${dest}">${esc(hostOf(l.destination))}${ICON.external}</a><button type="button" class="icon-btn sm" data-edit-link data-slug="${esc(l.slug)}" data-label="${esc(l.label || "")}" data-dest="${esc(l.destination || "")}" data-group="${esc(l.grp || "")}" data-note="${esc(l.note || "")}" title="Edit details">${ICON.edit}</button></div>
     </div>
     <div class="lcard-stats">
       <div class="stat"><div class="s-n ${human ? "hit" : "zero"}">${human}</div><div class="s-l">Opens</div></div>
@@ -929,10 +947,10 @@ function page(title, inner) {
   .lcard-mid{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
   .lcard-mid .arrow{color:var(--muted);display:flex}
   .lcard-mid .arrow svg{width:15px;height:15px}
-  .lcard-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;border-top:1px solid var(--line);padding-top:14px}
-  .stat .s-n{font-size:19px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+  .lcard-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;border-top:1px solid var(--line);padding-top:14px}
+  .stat .s-n{font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .stat .s-n.hit{color:var(--ok)}.stat .s-n.zero{color:var(--line2)}
-  .stat .s-n.sm{font-size:13.5px;font-weight:600}
+  .stat .s-n.sm{font-size:15px;font-weight:600}
   .stat .s-l{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-top:5px;font-weight:500}
   .noresult{text-align:center;padding:34px;color:var(--muted)}
   .btn.excluded{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
@@ -988,9 +1006,28 @@ function page(title, inner) {
 (function(){
   // New-link pop-out modal.
   var newModal=document.getElementById("newModal");
-  function openNew(){ if(!newModal) return; newModal.classList.add("open"); newModal.setAttribute("aria-hidden","false"); document.body.classList.add("modal-open"); var f=newModal.querySelector("input,textarea,select"); if(f) f.focus(); }
+  var newForm=document.getElementById("newForm");
+  function setText(id,t){ var el=document.getElementById(id); if(el) el.textContent=t; }
+  function showModal(){ if(!newModal) return; newModal.classList.add("open"); newModal.setAttribute("aria-hidden","false"); document.body.classList.add("modal-open"); var f=newModal.querySelector("input,textarea,select"); if(f) f.focus(); }
   function closeNew(){ if(!newModal) return; newModal.classList.remove("open"); newModal.setAttribute("aria-hidden","true"); document.body.classList.remove("modal-open"); }
+  function openNew(){
+    if(newForm){ newForm.action="/admin/links"; newForm.reset(); var mo=newForm.querySelector(".moreopts"); if(mo) mo.open=false; }
+    setText("modalTitle","New tracked link"); setText("modalSubmit","Create link"); showModal();
+  }
+  function openEdit(b){
+    if(newForm){
+      newForm.action="/admin/links/"+b.getAttribute("data-slug")+"/update";
+      var g=b.getAttribute("data-group")||"", n=b.getAttribute("data-note")||"";
+      newForm.querySelector("[name=label]").value=b.getAttribute("data-label")||"";
+      newForm.querySelector("[name=destination]").value=b.getAttribute("data-dest")||"";
+      newForm.querySelector("[name=group]").value=g;
+      newForm.querySelector("[name=note]").value=n;
+      var mo=newForm.querySelector(".moreopts"); if(mo) mo.open=!!(g||n);
+    }
+    setText("modalTitle","Edit link"); setText("modalSubmit","Save changes"); showModal();
+  }
   document.querySelectorAll("[data-open-new]").forEach(function(b){ b.addEventListener("click",openNew); });
+  document.querySelectorAll("[data-edit-link]").forEach(function(b){ b.addEventListener("click",function(){ openEdit(b); }); });
   if(newModal) newModal.querySelectorAll("[data-close]").forEach(function(b){ b.addEventListener("click",closeNew); });
   document.addEventListener("keydown",function(e){ if(e.key==="Escape") closeNew(); });
 
@@ -1002,15 +1039,6 @@ function page(title, inner) {
         b.classList.add("done");
         setTimeout(function(){b.classList.remove("done")},1300);
       });
-    });
-  });
-
-  // Inline destination edit toggle.
-  document.querySelectorAll("[data-edit]").forEach(function(b){
-    b.addEventListener("click",function(){
-      var box=b.closest(".lcard")||b.closest("tr"); box.classList.add("editing");
-      var inp=box.querySelector(".editform .in"); if(inp){inp.focus();inp.select();}
-      if(typeof layout==="function") layout();
     });
   });
 
