@@ -422,7 +422,8 @@ async function dashboard(request, env, auth) {
             <details class="moreopts">
               <summary>Optional: group, note</summary>
               <div class="grid">
-                <label class="f-wide">Group <input class="in" name="group" placeholder="Q4 outreach"></label>
+                <label class="f-wide">Group <input class="in" name="group" list="lw-groups" autocomplete="off" placeholder="Q4 outreach"></label>
+                ${groups.length ? `<datalist id="lw-groups">${groups.map((g) => `<option value="${esc(g)}"></option>`).join("")}</datalist>` : ""}
                 <label class="f-wide">Note <input class="in" name="note" placeholder="referred by X / follow up Fri"></label>
               </div>
             </details>
