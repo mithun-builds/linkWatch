@@ -21,5 +21,12 @@ CREATE TABLE IF NOT EXISTS events (
   is_bot   INTEGER NOT NULL DEFAULT 0    -- 1 = scanner/bot by user-agent signature
 );
 
+-- IPs (one-way hashes) whose opens should never be counted, e.g. your own devices.
+CREATE TABLE IF NOT EXISTS excludes (
+  ip_hash    TEXT PRIMARY KEY,
+  note       TEXT,
+  created_at INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_slug ON events (slug);
 CREATE INDEX IF NOT EXISTS idx_events_ts   ON events (ts);

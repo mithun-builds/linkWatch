@@ -46,7 +46,7 @@ export default {
           return await initDb(env, auth);
         }
         if (path === "/dashboard" && request.method === "GET") {
-          return await dashboard(env, auth);
+          return await dashboard(request, env, auth);
         }
         if (path === "/export.csv" && request.method === "GET") {
           return await exportCsv(env, auth);
@@ -59,6 +59,12 @@ export default {
         }
         if ((m = path.match(/^\/admin\/links\/([A-Za-z0-9_-]+)\/destination$/)) && request.method === "POST") {
           return await updateDestination(request, env, auth, m[1]);
+        }
+        if (path === "/admin/exclude" && request.method === "POST") {
+          return await addExclude(request, env, auth);
+        }
+        if ((m = path.match(/^\/admin\/exclude\/([a-f0-9]+)\/delete$/)) && request.method === "POST") {
+          return await removeExclude(env, auth, m[1]);
         }
         return withAuthCookie(new Response("Not found", { status: 404 }), auth);
       }
@@ -111,6 +117,12 @@ async function logEvent(request, env, slug) {
 
     const isBot = isBotRequest(ua, purpose) ? 1 : 0;
     const ipHash = await hashIp(request, env);
+
+    // Skip opens from IPs you've chosen to exclude (e.g. your own devices).
+    if (ipHash) {
+      const excluded = await env.DB.prepare("SELECT 1 FROM excludes WHERE ip_hash = ?").bind(ipHash).first();
+      if (excluded) return;
+    }
 
     await env.DB.prepare(
       "INSERT INTO events (slug, ts, ip_hash, ua, referer, country, is_bot) VALUES (?,?,?,?,?,?,?)"
@@ -206,8 +218,8 @@ function loginPage() {
     "linkWatch — sign in",
     `<div class="login">
       <div class="card login-card">
-        <div class="brand center"><span class="logo lg">${LOGO}</span><span class="wm">linkWatch</span></div>
-        <p class="muted center" style="margin:0 0 18px">Enter your admin password to open the tracker.</p>
+        <div class="brand center"><span class="logo-chip sm"><span class="logo">${LOGO}</span></span><span class="wm">linkWatch</span></div>
+        <p class="muted center" style="margin:0 0 20px">Enter your admin password to open the tracker.</p>
         <form method="GET" action="/dashboard">
           <input class="in" type="password" name="token" placeholder="Admin password" autofocus required />
           <button class="btn primary block" type="submit" style="margin-top:12px">Open dashboard</button>
@@ -230,6 +242,7 @@ async function initDb(env, auth) {
     `CREATE TABLE IF NOT EXISTS events (
       id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, ts INTEGER NOT NULL,
       ip_hash TEXT, ua TEXT, referer TEXT, country TEXT, is_bot INTEGER NOT NULL DEFAULT 0)`,
+    `CREATE TABLE IF NOT EXISTS excludes (ip_hash TEXT PRIMARY KEY, note TEXT, created_at INTEGER NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS idx_events_slug ON events (slug)`,
     `CREATE INDEX IF NOT EXISTS idx_events_ts ON events (ts)`,
   ];
@@ -277,6 +290,63 @@ async function updateDestination(request, env, auth, slug) {
   return withAuthCookie(redirectTo("/dashboard"), auth);
 }
 
+// Exclude the current viewer's IP from all open counts, and purge its past
+// opens so your own test clicks disappear retroactively.
+async function addExclude(request, env, auth) {
+  const ipHash = await hashIp(request, env);
+  if (ipHash) {
+    const ua = (request.headers.get("user-agent") || "").slice(0, 80);
+    await env.DB.prepare("INSERT OR IGNORE INTO excludes (ip_hash, note, created_at) VALUES (?,?,?)")
+      .bind(ipHash, ua, Date.now())
+      .run();
+    await env.DB.prepare("DELETE FROM events WHERE ip_hash = ?").bind(ipHash).run();
+  }
+  return withAuthCookie(redirectTo("/dashboard"), auth);
+}
+
+async function removeExclude(env, auth, ipHash) {
+  await env.DB.prepare("DELETE FROM excludes WHERE ip_hash = ?").bind(ipHash).run();
+  return withAuthCookie(redirectTo("/dashboard"), auth);
+}
+
+// Human-readable device summary from a user-agent string.
+function parseUA(ua) {
+  if (!ua) return "Unknown device";
+  const u = ua.toLowerCase();
+  const device = /mobi|android|iphone|ipad|ipod/.test(u) ? "Mobile" : "Desktop";
+  const br = /edg/.test(u)
+    ? "Edge"
+    : /chrome|crios/.test(u)
+    ? "Chrome"
+    : /firefox|fxios/.test(u)
+    ? "Firefox"
+    : /safari/.test(u)
+    ? "Safari"
+    : "";
+  return br ? `${device} · ${br}` : device;
+}
+
+function botName(ua) {
+  const low = (ua || "").toLowerCase();
+  const hit = BOT_UA.find((s) => low.includes(s));
+  return hit ? hit.replace(/\b\w/g, (c) => c.toUpperCase()) : "Bot / scanner";
+}
+
+// All events grouped by slug, oldest-first (so viewer numbers are first-seen order).
+async function eventsBySlug(env) {
+  const rows =
+    (
+      await env.DB.prepare(
+        `SELECT e.slug, e.ts, e.ip_hash, e.ua, e.country, e.is_bot, r.shared_at
+         FROM events e JOIN links r ON r.slug = e.slug
+         ORDER BY e.ts ASC`
+      ).all()
+    ).results || [];
+  const bySlug = {};
+  for (const r of rows) (bySlug[r.slug] || (bySlug[r.slug] = [])).push(r);
+  return bySlug;
+}
+
 function slugify(s) {
   return s
     .toLowerCase()
@@ -301,11 +371,17 @@ function redirectTo(location) {
 // Dashboard
 // ---------------------------------------------------------------------------
 
-async function dashboard(env, auth) {
+async function dashboard(request, env, auth) {
   const links = (await env.DB.prepare("SELECT * FROM links ORDER BY created_at DESC").all()).results || [];
   const agg = await aggregate(env);
+  const evs = await eventsBySlug(env);
+  const myHash = await hashIp(request, env);
+  const myExcluded = myHash
+    ? !!(await env.DB.prepare("SELECT 1 FROM excludes WHERE ip_hash = ?").bind(myHash).first())
+    : false;
 
-  const rows = links.map((l) => renderRow(l, agg[l.slug] || {})).join("");
+  const cards = links.map((l) => renderCard(l, agg[l.slug] || {}, evs[l.slug] || [])).join("");
+  const groups = [...new Set(links.map((l) => l.grp).filter(Boolean))].sort();
   const total = links.length;
   const opened = links.filter((l) => (agg[l.slug]?.human || 0) > 0).length;
   const totalOpens = links.reduce((s, l) => s + (agg[l.slug]?.human || 0), 0);
@@ -314,35 +390,42 @@ async function dashboard(env, auth) {
   const body = page(
     "linkWatch",
     `<div class="wrap">
-      <header class="top">
+      <header class="hero">
         <div class="brand">
-          <span class="logo">${LOGO}</span>
-          <div class="brandtext">
+          <span class="logo-chip"><span class="logo">${LOGO}</span></span>
+          <div>
             <div class="wm">linkWatch</div>
-            <div class="tag">tracked links · open analytics</div>
+            <div class="tag">Tracked links · open analytics</div>
           </div>
         </div>
-        <button class="icon-btn ghost" id="themeToggle" title="Toggle light / dark" aria-label="Toggle theme">
-          <span class="t-sun">${ICON.sun}</span><span class="t-moon">${ICON.moon}</span>
-        </button>
+        <div class="hero-actions">
+          ${myExcluded
+            ? `<form method="POST" action="/admin/exclude/${myHash}/delete"><button class="btn sm excluded" title="Stop excluding your IP — your opens will count again">${ICON.check}<span>You're excluded</span></button></form>`
+            : `<form method="POST" action="/admin/exclude"><button class="btn sm" title="Stop counting opens from your current IP (and remove past ones)">${ICON.shield}<span>Exclude my IP</span></button></form>`}
+          <a class="btn ghost sm" href="/export.csv">${ICON.download}<span>Export CSV</span></a>
+        </div>
       </header>
 
       <section class="tiles">
-        ${tile(total, "Links")}
-        ${tile(opened, "Opened")}
-        ${tile(totalOpens, "Total opens", totalOpens ? "good" : "")}
-        ${tile(forwarded, "Forwarded", forwarded ? "warn" : "")}
+        ${tile(total, "Links", "", ICON.link)}
+        ${tile(opened, "Opened", "", ICON.eye)}
+        ${tile(totalOpens, "Total opens", totalOpens ? "good" : "", ICON.activity)}
+        ${tile(forwarded, "Forwarded", forwarded ? "warn" : "", ICON.send)}
       </section>
 
       <details class="newlink"${links.length === 0 ? " open" : ""}>
-        <summary class="newbtn">${ICON.plus}<span>New tracked link</span></summary>
+        <summary class="newbtn"><span class="pls">${ICON.plus}</span><span>New tracked link</span></summary>
         <div class="card form-card">
           <form method="POST" action="/admin/links" class="grid">
             <label class="f-wide">Label <span class="hint">what or who it's for</span><input class="in" name="label" placeholder="Acme — pitch deck" required></label>
             <label class="f-wide">Destination URL <span class="hint">where the link redirects</span><input class="in" name="destination" type="url" placeholder="https://..." required></label>
-            <label>Group <span class="hint">optional</span><input class="in" name="group" placeholder="Q4 outreach"></label>
-            <label>Custom slug <span class="hint">optional</span><input class="in" name="slug" placeholder="auto from label"></label>
-            <label class="f-wide">Note <span class="hint">optional</span><input class="in" name="note" placeholder="referred by X / follow up Fri"></label>
+            <details class="moreopts">
+              <summary>Optional: group, note</summary>
+              <div class="grid">
+                <label class="f-wide">Group <input class="in" name="group" placeholder="Q4 outreach"></label>
+                <label class="f-wide">Note <input class="in" name="note" placeholder="referred by X / follow up Fri"></label>
+              </div>
+            </details>
             <div class="f-actions"><button class="btn primary" type="submit">${ICON.plus}<span>Create link</span></button></div>
           </form>
         </div>
@@ -350,22 +433,30 @@ async function dashboard(env, auth) {
 
       ${links.length === 0
         ? `<div class="card empty"><div class="empty-ic">${ICON.eye}</div><div class="empty-t">No links yet</div><div class="muted">Create one above to get your first tracked link.</div></div>`
-        : `<div class="tablewrap"><table>
-            <thead><tr>
-              <th>Link</th><th>Destination</th><th class="num">Opens</th>
-              <th>Last open</th><th class="num">Sources</th><th>Status</th><th class="r">Actions</th>
-            </tr></thead>
-            <tbody>${rows}</tbody>
-          </table></div>`
+        : `<div class="toolbar">
+            <div class="search">${ICON.search}<input class="in" id="q" placeholder="Search links…" autocomplete="off"></div>
+            ${groups.length ? `<div class="selwrap"><select id="fgroup"><option value="">All groups</option>${groups
+              .map((g) => `<option value="${esc(g)}">${esc(g)}</option>`)
+              .join("")}</select></div>` : ""}
+            <div class="segs" id="fstatus">
+              <button class="seg on" data-f="all">All</button>
+              <button class="seg" data-f="opened">Opened</button>
+              <button class="seg" data-f="new">Not opened</button>
+              <button class="seg" data-f="fwd">Forwarded</button>
+            </div>
+          </div>
+          <div class="cards" id="cards">${cards}</div>
+          <div class="noresult" id="noresult" style="display:none">No links match your filters.</div>`
       }
 
       <footer class="foot">
-        <a class="btn ghost sm" href="/export.csv">${ICON.download}<span>Export CSV</span></a>
-        <p class="muted small">
-          <b>Opens</b> count humans only — mail scanners and link unfurlers are filtered out,
-          as are opens in the first ${SCANNER_WINDOW_MS / 1000}s after you mark a link <b>shared</b>.
-          Opens from more than one <b>source</b> or across several days usually mean the link was forwarded.
-        </p>
+        <div class="legend">${ICON.info}
+          <p class="muted small">
+            <b>Opens</b> count humans only — mail scanners and link unfurlers are filtered out,
+            as are opens in the first ${SCANNER_WINDOW_MS / 1000}s after you mark a link <b>shared</b>.
+            Opens from more than one <b>source</b> or across several days usually mean the link was forwarded.
+          </p>
+        </div>
       </footer>
     </div>`
   );
@@ -400,6 +491,94 @@ async function aggregate(env) {
   return agg;
 }
 
+function renderCard(l, a, events) {
+  const human = a.human || 0;
+  const sources = a.sources || 0;
+  const forwarded = sources > 1;
+  const linkPath = `/l/${l.slug}`;
+  const dest = esc(l.destination || "");
+  const activity = renderActivity(l, events || []);
+  const chips = [];
+  if (l.grp) chips.push(`<span class="chip grp">${esc(l.grp)}</span>`);
+  if (l.shared_at) chips.push(`<span class="chip">shared ${fmtDate(l.shared_at)}</span>`);
+  if (forwarded) chips.push(`<span class="chip warn">forwarded?</span>`);
+  return `<article class="lcard" data-label="${esc((l.label || "").toLowerCase())}" data-dest="${esc(
+    (l.destination || "").toLowerCase()
+  )}" data-slug="${esc((l.slug || "").toLowerCase())}" data-group="${esc(l.grp || "")}" data-opened="${
+    human > 0 ? 1 : 0
+  }" data-forwarded="${forwarded ? 1 : 0}">
+    <div class="lcard-top">
+      <div class="lcard-id"><span class="dot${human ? " on" : ""}"></span><div><div class="lbl">${esc(l.label) || "(no label)"}</div>${
+    l.note ? `<div class="note">${esc(l.note)}</div>` : ""
+  }</div></div>
+      <div class="lcard-act">
+        <form method="POST" action="/admin/links/${l.slug}/shared"><button class="icon-btn${l.shared_at ? " on" : ""}" title="${
+    l.shared_at ? "Re-mark shared" : "Mark shared — starts the 60s scanner filter"
+  }">${ICON.send}</button></form>
+        <form method="POST" action="/admin/links/${l.slug}/delete" onsubmit="return confirm('Delete &quot;${esc(l.label)}&quot; and its open history?')"><button class="icon-btn danger" title="Delete">${ICON.trash}</button></form>
+      </div>
+    </div>
+    ${chips.length ? `<div class="lcard-chips">${chips.join("")}</div>` : ""}
+    <div class="lcard-mid">
+      <button class="copy" data-copy="${esc(linkPath)}" title="Copy tracked link"><span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span><code>/l/${esc(l.slug)}</code></button>
+      <span class="arrow">${ICON.arrowRight}</span>
+      <div class="destview"><a class="destlink" href="${dest}" target="_blank" rel="noreferrer noopener" title="${dest}">${esc(hostOf(l.destination))}${ICON.external}</a><button type="button" class="icon-btn sm" data-edit title="Edit destination">${ICON.edit}</button></div>
+      <form method="POST" action="/admin/links/${l.slug}/destination" class="editform"><input class="in dest" name="destination" value="${dest}"><button class="icon-btn sm on" title="Save destination">${ICON.check}</button></form>
+    </div>
+    <div class="lcard-stats">
+      <div class="stat"><div class="s-n ${human ? "hit" : "zero"}">${human}</div><div class="s-l">Opens</div></div>
+      <div class="stat"><div class="s-n">${sources}</div><div class="s-l">Unique</div></div>
+      <div class="stat"><div class="s-n sm rel"${a.last_human ? ` data-ts="${a.last_human}"` : ""}>${
+    a.last_human ? fmtDateTime(a.last_human) : "—"
+  }</div><div class="s-l">Last open</div></div>
+      <div class="stat"><div class="s-n sm">${forwarded ? "Yes" : "No"}</div><div class="s-l">Forwarded</div></div>
+    </div>
+    ${activity}
+  </article>`;
+}
+
+// Inline per-link activity: one row per open, newest first. Distinct viewers get
+// a stable "Viewer N" label; scanners and first-minute noise are shown muted.
+function renderActivity(l, events) {
+  if (!events.length) return `<div class="act-empty">No opens recorded yet.</div>`;
+  const viewerNo = {};
+  let n = 0;
+  for (const e of events) {
+    if (e.ip_hash && !e.is_bot && !(e.ip_hash in viewerNo)) viewerNo[e.ip_hash] = ++n;
+  }
+  const SHOWN = 3; // cap the visible rows; the rest fold behind "Show more"
+  let real = 0,
+    filtered = 0;
+  const ordered = events.slice().reverse();
+  const items = ordered
+    .map((e, i) => {
+      const inWindow =
+        l.shared_at && e.ts >= l.shared_at && e.ts < l.shared_at + SCANNER_WINDOW_MS;
+      const isFiltered = e.is_bot || inWindow;
+      if (isFiltered) filtered++;
+      else real++;
+      const who = e.is_bot
+        ? botName(e.ua)
+        : inWindow
+        ? "Scanner window"
+        : `Viewer ${viewerNo[e.ip_hash] || "?"}`;
+      const meta = e.is_bot
+        ? "filtered · not counted"
+        : `${esc(parseUA(e.ua))}${e.country ? " · " + esc(e.country) : ""}`;
+      return `<li class="ev${isFiltered ? " filtered" : ""}${i >= SHOWN ? " ev-extra" : ""}"><span class="ev-dot"></span>
+        <div class="ev-main"><span class="ev-who">${esc(who)}</span><span class="ev-meta">${meta}</span></div>
+        <span class="ev-time rel" data-ts="${e.ts}">${fmtDateTime(e.ts)}</span></li>`;
+    })
+    .join("");
+  const extra = ordered.length - SHOWN;
+  const summary = `${real} real open${real === 1 ? "" : "s"}${filtered ? ` · ${filtered} filtered` : ""}`;
+  return `<div class="act">
+    <div class="act-head"><span class="act-t">${ICON.activity}<span>Activity</span></span><span class="ev-count">${summary}</span></div>
+    <ul class="actlist">${items}</ul>
+    ${extra > 0 ? `<button type="button" class="showmore" data-n="${extra}">Show ${extra} more</button>` : ""}
+  </div>`;
+}
+
 function renderRow(l, a) {
   const human = a.human || 0;
   const sources = a.sources || 0;
@@ -408,13 +587,13 @@ function renderRow(l, a) {
   const dest = esc(l.destination || "");
 
   const statusBits = [];
-  if (l.grp) statusBits.push(`<span class="chip">${esc(l.grp)}</span>`);
+  if (l.grp) statusBits.push(`<span class="chip grp">${esc(l.grp)}</span>`);
   if (l.shared_at) statusBits.push(`<span class="chip">shared ${fmtDate(l.shared_at)}</span>`);
   if (forwarded) statusBits.push(`<span class="chip warn">forwarded?</span>`);
 
   return `<tr>
     <td class="c-link">
-      <div class="lbl">${esc(l.label) || "(no label)"}</div>
+      <div class="lblrow"><span class="dot${human ? " on" : ""}"></span><span class="lbl">${esc(l.label) || "(no label)"}</span></div>
       <button class="copy" data-copy="${esc(linkPath)}" title="Copy tracked link">
         <span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span><code>/l/${esc(l.slug)}</code>
       </button>
@@ -516,25 +695,37 @@ const ICON = {
   sun: SVG('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>'),
   moon: SVG('<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/>'),
   plus: SVG('<path d="M12 5v14M5 12h14"/>', 2),
+  link: SVG('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'),
+  activity: SVG('<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>', 2),
+  info: SVG('<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>'),
+  search: SVG('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'),
+  arrowRight: SVG('<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>'),
+  shield: SVG('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>'),
 };
 
-// Brand mark: an eye inside a gradient badge — "watching your links".
+// Brand mark: a tilted "link" pill with a click spark — the pill colour follows
+// the theme (var --logo-mark), the spark stays brand crimson.
 const LOGO = `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <defs><linearGradient id="lwg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#a855f7"/></linearGradient></defs>
-  <rect x="1.5" y="1.5" width="29" height="29" rx="8.5" fill="url(#lwg)"/>
-  <path d="M6.5 16s3.4-6.2 9.5-6.2S25.5 16 25.5 16s-3.4 6.2-9.5 6.2S6.5 16 6.5 16Z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
-  <circle cx="16" cy="16" r="2.6" fill="#fff"/>
+  <g transform="rotate(-35 16 16)" stroke="currentColor">
+    <rect x="5" y="10.5" width="22" height="11" rx="5.5" fill="none" stroke-width="3"/>
+    <rect x="9" y="13" width="8.5" height="6" rx="3" fill="currentColor" stroke="none"/>
+  </g>
+  <g fill="none" stroke="#a3b18a" stroke-width="2.3" stroke-linecap="round">
+    <path d="M23.4 7.6 25.7 5.3"/>
+    <path d="M26.6 11 29.6 10"/>
+    <path d="M21.4 4.6 22.1 1.6"/>
+  </g>
 </svg>`;
 
-// Same mark as a tab favicon (data URI).
+// A legible badge version for the tab favicon (navy badge, cream pill, crimson spark).
 const FAVICON =
   "data:image/svg+xml," +
   encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#a855f7"/></linearGradient></defs><rect x="1.5" y="1.5" width="29" height="29" rx="8.5" fill="url(#g)"/><path d="M6.5 16s3.4-6.2 9.5-6.2S25.5 16 25.5 16s-3.4 6.2-9.5 6.2S6.5 16 6.5 16Z" fill="none" stroke="#fff" stroke-width="2"/><circle cx="16" cy="16" r="2.6" fill="#fff"/></svg>'
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1.5" y="1.5" width="29" height="29" rx="8.5" fill="#344e41"/><g transform="rotate(-35 16 16)"><rect x="6" y="11" width="20" height="10" rx="5" fill="none" stroke="#dad7cd" stroke-width="2.6"/><rect x="9.5" y="13.2" width="7.5" height="5.6" rx="2.8" fill="#dad7cd"/></g><g fill="none" stroke="#a3b18a" stroke-width="2.2" stroke-linecap="round"><path d="M23.6 8 25.7 5.9"/><path d="M26.2 11.5 29 10.6"/></g></svg>'
   );
 
-function tile(value, label, cls) {
-  return `<div class="tile ${cls || ""}"><div class="tile-n">${value}</div><div class="tile-l">${label}</div></div>`;
+function tile(value, label, cls, icon) {
+  return `<div class="tile ${cls || ""}"><div class="tile-ic">${icon || ICON.eye}</div><div><div class="tile-n">${value}</div><div class="tile-l">${label}</div></div></div>`;
 }
 
 function hostOf(u) {
@@ -551,168 +742,233 @@ function page(title, inner) {
   return `<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#6366f1">
+<meta name="theme-color" content="#588157">
 <title>${esc(title)}</title>
 <link rel="icon" href="${FAVICON}">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
+  /* Single light theme — sage/fern palette (DAD7CD · A3B18A · 588157) on white. */
   :root{
-    --bg:#0b0d13; --surface:#13161f; --elev:#191d28; --line:#262b38; --line2:#2f3545;
-    --fg:#e7eaf0; --muted:#8b93a6; --accent:#818cf8; --accent-bg:#6366f1; --accent-bg2:#a855f7;
-    --ok:#34d399; --warn:#fbbf24; --danger:#f87171; --chip:#1b2030; --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.28);
-  }
-  :root[data-theme="dark"]{
-    --bg:#0b0d13; --surface:#13161f; --elev:#191d28; --line:#262b38; --line2:#2f3545;
-    --fg:#e7eaf0; --muted:#8b93a6; --accent:#818cf8; --accent-bg:#6366f1; --accent-bg2:#a855f7;
-    --ok:#34d399; --warn:#fbbf24; --danger:#f87171; --chip:#1b2030; --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.28);
-  }
-  @media (prefers-color-scheme: light){
-    :root:not([data-theme="dark"]){
-      --bg:#f5f6fb; --surface:#ffffff; --elev:#ffffff; --line:#e7e9f2; --line2:#dcdfec;
-      --fg:#111522; --muted:#667085; --accent:#4f46e5; --accent-bg:#4f46e5; --accent-bg2:#7c3aed;
-      --ok:#059669; --warn:#b45309; --danger:#dc2626; --chip:#f1f2f9; --shadow:0 1px 2px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.08);
-    }
-  }
-  :root[data-theme="light"]{
-    --bg:#f5f6fb; --surface:#ffffff; --elev:#ffffff; --line:#e7e9f2; --line2:#dcdfec;
-    --fg:#111522; --muted:#667085; --accent:#4f46e5; --accent-bg:#4f46e5; --accent-bg2:#7c3aed;
-    --ok:#059669; --warn:#b45309; --danger:#dc2626; --chip:#f1f2f9; --shadow:0 1px 2px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.08);
+    --bg:#ffffff; --surface:#ffffff; --elev:#ffffff; --line:#dfe6d6; --line2:#cfd8c2;
+    --fg:#2f4537; --muted:#6b7a6e; --accent:#588157; --accent-bg:#588157; --accent-bg2:#44683f;
+    --ok:#588157; --warn:#6f7d3b; --danger:#344e41; --chip:#eaf0e2; --tile:#f4f8f0; --logo-mark:#3a5a40;
+    --shadow:0 1px 2px rgba(52,78,65,.06),0 10px 28px rgba(52,78,65,.10);
+    --shadow-sm:0 1px 2px rgba(52,78,65,.05);
+    --shadow-lg:0 2px 4px rgba(52,78,65,.05),0 18px 40px rgba(52,78,65,.12);
+    --accent-soft:#eef3e9; --accent-ring:rgba(88,129,87,.18);
+    --hero:linear-gradient(120deg,#f1f6ec,#ffffff 62%);
+    --r-lg:18px; --r-md:14px; --r-sm:10px;
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--fg);
-    font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-    font-size:14.5px;line-height:1.5;padding:24px 16px;-webkit-font-smoothing:antialiased}
+    font-family:"Roboto",-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+    font-size:14.5px;line-height:1.55;padding:28px 20px 56px;-webkit-font-smoothing:antialiased;
+    background-image:radial-gradient(1100px 380px at 50% -150px,#e9f2e2 0%,rgba(255,255,255,0) 68%);background-repeat:no-repeat}
   a{color:var(--accent);text-decoration:none}
   a:hover{text-decoration:underline}
-  .muted{color:var(--muted)}
+  .muted{color:var(--muted)} .center{text-align:center}
   .small{font-size:12.5px}.xs{font-size:11.5px}
   svg{width:1em;height:1em;display:block}
   code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-  .wrap{max-width:1120px;margin:0 auto}
+  .wrap{max-width:1140px;margin:0 auto}
 
-  /* Header */
-  .top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px}
-  .brand{display:flex;align-items:center;gap:12px}
-  .brand.center{justify-content:center;margin-bottom:6px}
-  .logo{width:38px;height:38px;flex:0 0 auto;filter:drop-shadow(0 4px 10px rgba(99,102,241,.35))}
+  /* Hero header */
+  .hero{display:flex;align-items:center;justify-content:space-between;gap:18px;
+    padding:22px 24px;border-radius:var(--r-lg);background:var(--hero);
+    border:1px solid var(--line);box-shadow:var(--shadow-lg);margin-bottom:22px}
+  .brand{display:flex;align-items:center;gap:14px}
+  .logo-chip{width:52px;height:52px;border-radius:15px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
+    background:var(--accent-soft);border:1px solid var(--line);box-shadow:inset 0 1px 0 #fff,0 0 0 4px var(--accent-ring)}
+  .logo-chip.sm{width:46px;height:46px;border-radius:13px}
+  .logo{width:30px;height:30px;flex:0 0 auto;color:var(--logo-mark)}
   .logo svg{width:100%;height:100%}
-  .logo.lg{width:46px;height:46px}
-  .wm{font-size:19px;font-weight:700;letter-spacing:-.02em}
-  .tag{font-size:12px;color:var(--muted)}
+  .logo-chip.sm .logo{width:27px;height:27px}
+  .wm{font-size:22px;font-weight:700;letter-spacing:-.025em;line-height:1.1}
+  .tag{font-size:12.5px;color:var(--muted);margin-top:3px;letter-spacing:.01em}
+  .hero-actions{display:flex;align-items:center;gap:10px}
 
   /* Buttons */
-  .btn{display:inline-flex;align-items:center;gap:7px;background:var(--elev);border:1px solid var(--line);color:var(--fg);
-    border-radius:9px;padding:9px 14px;font-size:13.5px;font-weight:500;cursor:pointer;transition:.14s;font-family:inherit}
+  .btn{display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);color:var(--fg);
+    border-radius:var(--r-sm);padding:9px 15px;font-size:13.5px;font-weight:500;cursor:pointer;transition:.16s ease;font-family:inherit;box-shadow:var(--shadow-sm)}
   .btn svg{width:15px;height:15px}
-  .btn:hover{border-color:var(--line2);transform:translateY(-1px)}
-  .btn.primary{background:linear-gradient(135deg,var(--accent-bg),var(--accent-bg2));border-color:transparent;color:#fff;font-weight:600;box-shadow:0 4px 14px rgba(99,102,241,.3)}
-  .btn.primary:hover{filter:brightness(1.05)}
-  .btn.ghost{background:transparent}
-  .btn.sm{padding:6px 11px;font-size:12.5px}
+  .btn:hover{border-color:var(--line2);transform:translateY(-1px);box-shadow:var(--shadow)}
+  .btn.primary{background:linear-gradient(135deg,var(--accent-bg),var(--accent-bg2));border-color:transparent;color:#fff;font-weight:600;box-shadow:0 6px 16px rgba(88,129,87,.30)}
+  .btn.primary:hover{filter:brightness(1.04);box-shadow:0 8px 22px rgba(88,129,87,.38)}
+  .btn.ghost{background:transparent;box-shadow:none}
+  .btn.sm{padding:7px 12px;font-size:12.5px}
   .btn.block{width:100%;justify-content:center}
-  .icon-btn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;
-    background:var(--elev);border:1px solid var(--line);color:var(--muted);cursor:pointer;transition:.14s;padding:0}
+  .icon-btn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;
+    background:#fff;border:1px solid var(--line);color:var(--muted);cursor:pointer;transition:.16s;padding:0;box-shadow:var(--shadow-sm)}
   .icon-btn svg{width:16px;height:16px}
-  .icon-btn:hover{color:var(--fg);border-color:var(--line2);background:var(--chip)}
-  .icon-btn.ghost{background:transparent}
-  .icon-btn.sm{width:28px;height:28px}
+  .icon-btn:hover{color:var(--accent);border-color:var(--line2);transform:translateY(-1px)}
+  .icon-btn.ghost{background:transparent;box-shadow:none}
+  .icon-btn.sm{width:29px;height:29px;border-radius:8px}
   .icon-btn.on{color:#fff;background:linear-gradient(135deg,var(--accent-bg),var(--accent-bg2));border-color:transparent}
+  .icon-btn.on:hover{color:#fff;filter:brightness(1.05)}
   .icon-btn.danger:hover{color:#fff;background:var(--danger);border-color:var(--danger)}
-  .t-moon{display:none}
-  @media (prefers-color-scheme: light){ :root:not([data-theme="dark"]) .t-sun{display:none} :root:not([data-theme="dark"]) .t-moon{display:block} }
-  :root[data-theme="light"] .t-sun{display:none} :root[data-theme="light"] .t-moon{display:block}
-  :root[data-theme="dark"] .t-sun{display:block} :root[data-theme="dark"] .t-moon{display:none}
 
   /* Stat tiles */
-  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
-  .tile{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow)}
-  .tile-n{font-size:28px;font-weight:700;letter-spacing:-.03em;line-height:1}
-  .tile-l{font-size:12px;color:var(--muted);margin-top:6px;text-transform:uppercase;letter-spacing:.05em}
-  .tile.good .tile-n{color:var(--ok)}
-  .tile.warn .tile-n{color:var(--warn)}
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}
+  .tile{display:flex;align-items:flex-start;gap:13px;background:#fff;border:1px solid var(--line);
+    border-radius:var(--r-md);padding:17px 18px;box-shadow:var(--shadow);transition:.16s}
+  .tile:hover{transform:translateY(-2px);box-shadow:var(--shadow-lg)}
+  .tile-ic{width:38px;height:38px;flex:0 0 auto;border-radius:11px;display:flex;align-items:center;justify-content:center;
+    background:var(--accent-soft);color:var(--accent)}
+  .tile-ic svg{width:18px;height:18px}
+  .tile-n{font-size:30px;font-weight:700;letter-spacing:-.035em;line-height:1}
+  .tile-l{font-size:11.5px;color:var(--muted);margin-top:6px;text-transform:uppercase;letter-spacing:.07em;font-weight:500}
+  .tile.good .tile-n{color:var(--ok)} .tile.good .tile-ic{background:#e7f0e1;color:var(--ok)}
+  .tile.warn .tile-n{color:var(--warn)} .tile.warn .tile-ic{background:#f0f0dc;color:var(--warn)}
 
   /* Cards + new-link */
-  .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:var(--shadow)}
-  .newlink{margin-bottom:18px}
-  .newlink>summary{list-style:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer;
-    background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 15px;font-weight:600;font-size:13.5px;box-shadow:var(--shadow)}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:20px;box-shadow:var(--shadow)}
+  .newlink{margin-bottom:22px}
+  .newlink>summary{list-style:none;display:inline-flex;align-items:center;gap:10px;cursor:pointer;
+    background:#fff;border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 16px 10px 10px;font-weight:600;font-size:13.5px;box-shadow:var(--shadow-sm);transition:.16s}
   .newlink>summary::-webkit-details-marker{display:none}
-  .newlink>summary svg{width:16px;height:16px;color:var(--accent)}
-  .newlink>summary:hover{border-color:var(--line2)}
-  .newlink[open]>summary{margin-bottom:12px}
-  .form-card{padding:20px}
-  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  .grid label{display:flex;flex-direction:column;gap:6px;font-size:12.5px;font-weight:500;color:var(--muted)}
+  .newlink>summary .pls{width:28px;height:28px;border-radius:8px;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center}
+  .newlink>summary .pls svg{width:16px;height:16px}
+  .newlink>summary:hover{border-color:var(--line2);transform:translateY(-1px);box-shadow:var(--shadow)}
+  .newlink[open]>summary{margin-bottom:14px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .grid label{display:flex;flex-direction:column;gap:7px;font-size:11.5px;font-weight:600;color:var(--fg);text-transform:uppercase;letter-spacing:.04em}
   .grid .f-wide{grid-column:1/-1}
-  .grid .hint{font-weight:400;opacity:.8}
-  .f-actions{grid-column:1/-1}
-  .in{background:var(--bg);border:1px solid var(--line);border-radius:9px;color:var(--fg);padding:10px 12px;font-size:14px;width:100%;font-family:inherit;transition:.12s}
-  .in::placeholder{color:var(--muted);opacity:.7}
-  .in:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+  .grid .hint{font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted);font-size:11.5px}
+  .f-actions{grid-column:1/-1;margin-top:2px}
+  .in{background:#fff;border:1px solid var(--line);border-radius:var(--r-sm);color:var(--fg);padding:11px 13px;font-size:14px;width:100%;font-family:inherit;transition:.14s}
+  .in::placeholder{color:var(--muted);opacity:.65}
+  .in:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
 
   /* Table */
-  .tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow)}
-  table{border-collapse:collapse;width:100%;min-width:880px}
-  th,td{text-align:left;padding:13px 16px;border-bottom:1px solid var(--line);vertical-align:middle}
-  thead th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;background:var(--elev)}
+  .tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);box-shadow:var(--shadow)}
+  table{border-collapse:separate;border-spacing:0;width:100%;min-width:900px}
+  th,td{text-align:left;padding:15px 18px;border-bottom:1px solid var(--line);vertical-align:middle}
+  thead th{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;background:var(--tile);padding-top:13px;padding-bottom:13px}
   th.num,td.num{text-align:right}th.r{text-align:right}
-  tbody tr{transition:background .12s}
-  tbody tr:hover{background:var(--elev)}
+  tbody tr{transition:background .14s}
+  tbody tr:hover{background:var(--tile)}
   tbody tr:last-child td{border-bottom:none}
-  .c-link .lbl{font-weight:600;font-size:14px;margin-bottom:5px}
-  .c-link .note{font-size:11.5px;color:var(--muted);margin-top:5px}
+  .c-link{min-width:210px}
+  .c-link .lblrow{display:flex;align-items:center;gap:9px;margin-bottom:8px}
+  .dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:var(--line2)}
+  .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(88,129,87,.16)}
+  .c-link .lbl{font-weight:600;font-size:14px}
+  .c-link .note{font-size:11.5px;color:var(--muted);margin-top:7px}
   .copy{display:inline-flex;align-items:center;gap:6px;background:var(--chip);border:1px solid var(--line);color:var(--muted);
-    border-radius:7px;padding:3px 8px;font-size:12px;cursor:pointer;transition:.12s;font-family:inherit}
-  .copy:hover{color:var(--fg);border-color:var(--line2)}
+    border-radius:8px;padding:4px 9px;font-size:12px;cursor:pointer;transition:.14s;font-family:inherit}
+  .copy:hover{color:var(--accent);border-color:var(--line2)}
   .copy svg{width:13px;height:13px}
+  .copy code{font-size:11.5px}
   .copy .ck{display:none;color:var(--ok)}
   .copy.done{color:var(--ok);border-color:var(--ok)}
   .copy.done .ci{display:none}.copy.done .ck{display:block}
-  .c-dest{min-width:220px;max-width:300px}
+  .c-dest{min-width:220px;max-width:310px}
   .destview{display:flex;align-items:center;gap:8px}
-  .destlink{display:inline-flex;align-items:center;gap:5px;max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--fg)}
-  .destlink svg{width:12px;height:12px;color:var(--muted);flex:0 0 auto}
+  .destlink{display:inline-flex;align-items:center;gap:6px;max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--fg);font-size:13.5px}
+  .destlink svg{width:13px;height:13px;color:var(--muted);flex:0 0 auto}
   .destlink:hover{color:var(--accent);text-decoration:none}
   .editform{display:none;align-items:center;gap:6px}
-  tr.editing .destview{display:none}
-  tr.editing .editform{display:flex}
-  .in.dest{font-size:12.5px;padding:6px 9px}
-  .opens{font-size:18px;font-weight:700;letter-spacing:-.02em}
-  .opens.hit{color:var(--ok)}.opens.zero{color:var(--muted)}
-  .rel{white-space:nowrap}
+  .editing .destview{display:none}
+  .editing .editform{display:flex}
+  .in.dest{font-size:12.5px;padding:7px 10px}
+  .opens{font-size:20px;font-weight:700;letter-spacing:-.03em}
+  .opens.hit{color:var(--ok)}.opens.zero{color:var(--line2)}
+  .rel{white-space:nowrap;font-size:13px}
   .c-act{white-space:nowrap;text-align:right}
   .c-act form{display:inline-block;margin-left:6px}
   .c-status{white-space:nowrap}
-  .chip{display:inline-flex;align-items:center;background:var(--chip);border:1px solid var(--line);border-radius:999px;
-    padding:3px 9px;font-size:11px;color:var(--muted);white-space:nowrap;margin:0 2px 2px 0}
-  .chip.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,transparent)}
+  .chip{display:inline-flex;align-items:center;gap:5px;background:var(--chip);border:1px solid transparent;border-radius:999px;
+    padding:4px 10px;font-size:11px;font-weight:500;color:var(--muted);white-space:nowrap;margin:0 3px 3px 0}
+  .chip.warn{color:#fff;background:var(--warn)}
+  .chip.grp{color:var(--accent);background:var(--accent-soft)}
+
+  /* Toolbar + filters */
+  .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:16px}
+  .search{position:relative;flex:1 1 240px;min-width:190px}
+  .search svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--muted)}
+  .search .in{padding-left:34px}
+  .segs{display:inline-flex;background:var(--tile);border:1px solid var(--line);border-radius:var(--r-sm);padding:3px;gap:2px}
+  .seg{border:none;background:transparent;color:var(--muted);font-family:inherit;font-size:12.5px;font-weight:500;padding:6px 12px;border-radius:7px;cursor:pointer;transition:.14s;white-space:nowrap}
+  .seg:hover{color:var(--fg)}
+  .seg.on{background:#fff;color:var(--accent);box-shadow:var(--shadow-sm)}
+  .selwrap{position:relative}
+  .selwrap select{appearance:none;-webkit-appearance:none;background:#fff;border:1px solid var(--line);border-radius:var(--r-sm);padding:9px 32px 9px 13px;font-family:inherit;font-size:12.5px;color:var(--fg);cursor:pointer;box-shadow:var(--shadow-sm)}
+  .selwrap::after{content:"";position:absolute;right:13px;top:50%;width:6px;height:6px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-75%) rotate(45deg);pointer-events:none}
+
+  /* Link cards (masonry positioned by JS; block fallback without JS) */
+  .cards{position:relative}
+  .cards>.lcard{margin-bottom:14px}
+  .lcard{display:flex;flex-direction:column;gap:13px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:18px;box-shadow:var(--shadow);transition:.16s}
+  .lcard:hover{box-shadow:var(--shadow-lg);transform:translateY(-2px)}
+  .lcard.hidden{display:none}
+  .lcard-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+  .lcard-id{display:flex;align-items:flex-start;gap:10px;min-width:0}
+  .lcard-id .dot{margin-top:6px}
+  .lcard .lbl{font-weight:600;font-size:15px;line-height:1.25}
+  .lcard .note{font-size:11.5px;color:var(--muted);margin-top:4px}
+  .lcard-act{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+  .lcard-chips{display:flex;flex-wrap:wrap}
+  .lcard-mid{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .lcard-mid .arrow{color:var(--muted);display:flex}
+  .lcard-mid .arrow svg{width:15px;height:15px}
+  .lcard-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;border-top:1px solid var(--line);padding-top:14px}
+  .stat .s-n{font-size:19px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+  .stat .s-n.hit{color:var(--ok)}.stat .s-n.zero{color:var(--line2)}
+  .stat .s-n.sm{font-size:13.5px;font-weight:600}
+  .stat .s-l{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-top:5px;font-weight:500}
+  .noresult{text-align:center;padding:34px;color:var(--muted)}
+  .btn.excluded{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+
+  /* Inline activity */
+  .act{border-top:1px solid var(--line);padding-top:12px}
+  .act-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted)}
+  .act-t{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+  .act-t svg{width:14px;height:14px}
+  .ev-count{font-weight:500;white-space:nowrap}
+  .actlist{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:3px}
+  .ev{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;background:var(--tile)}
+  .ev.ev-extra{display:none}
+  .ev.ev-extra.show{display:flex}
+  .ev-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:0 0 auto;box-shadow:0 0 0 3px rgba(88,129,87,.14)}
+  .ev.filtered{opacity:.7}
+  .ev.filtered .ev-dot{background:var(--line2);box-shadow:none}
+  .ev-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .ev-who{font-size:12.5px;font-weight:600}
+  .ev-meta{font-size:11px;color:var(--muted)}
+  .ev-time{font-size:11px;color:var(--muted);white-space:nowrap}
+  .showmore{margin-top:8px;border:none;background:none;color:var(--accent);font-family:inherit;font-size:12px;font-weight:600;cursor:pointer;padding:4px 2px}
+  .showmore:hover{text-decoration:underline}
+  .act-empty{border-top:1px solid var(--line);padding-top:12px;font-size:12px;color:var(--muted)}
+
+  /* Slim form — optional fields tucked away */
+  .moreopts{grid-column:1/-1}
+  .moreopts>summary{list-style:none;display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;font-weight:600;color:var(--accent);padding:2px 0}
+  .moreopts>summary::-webkit-details-marker{display:none}
+  .moreopts>summary::before{content:"+";font-weight:700;font-size:14px;line-height:1}
+  .moreopts[open]>summary::before{content:"\\2212"}
+  .moreopts[open]>summary{margin-bottom:14px}
+  .moreopts .grid{margin:0}
+
+  @media (max-width:860px){ .cards{grid-template-columns:1fr} }
 
   /* Empty + footer + login */
-  .empty{text-align:center;padding:40px 20px}
-  .empty-ic{width:40px;height:40px;margin:0 auto 12px;color:var(--muted);opacity:.6}
-  .empty-ic svg{width:100%;height:100%}
-  .empty-t{font-weight:600;font-size:16px;margin-bottom:4px}
-  .foot{margin-top:18px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}
-  .foot p{margin:0;max-width:760px;line-height:1.6}
-  .login{min-height:82vh;display:flex;align-items:center;justify-content:center}
-  .login-card{width:100%;max-width:400px;padding:28px}
+  .empty{text-align:center;padding:52px 20px}
+  .empty-ic{width:52px;height:52px;margin:0 auto 14px;border-radius:15px;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center}
+  .empty-ic svg{width:24px;height:24px}
+  .empty-t{font-weight:700;font-size:16px;margin-bottom:4px}
+  .foot{margin-top:22px}
+  .legend{display:flex;gap:12px;align-items:flex-start;background:var(--tile);border:1px solid var(--line);border-radius:var(--r-md);padding:15px 17px}
+  .legend svg{width:17px;height:17px;color:var(--accent);flex:0 0 auto;margin-top:2px}
+  .legend p{margin:0;max-width:840px;line-height:1.65}
+  .login{min-height:84vh;display:flex;align-items:center;justify-content:center}
+  .login-card{width:100%;max-width:410px;padding:32px 30px;text-align:center}
+  .login-card .brand{justify-content:center;flex-direction:column;gap:12px;margin-bottom:8px}
 
-  @media (max-width:720px){ .tiles{grid-template-columns:repeat(2,1fr)} .grid{grid-template-columns:1fr} }
+  @media (max-width:720px){ .tiles{grid-template-columns:repeat(2,1fr)} .grid{grid-template-columns:1fr} .hero{flex-direction:column;align-items:flex-start;gap:14px} }
 </style></head><body>${inner}
 <script>
 (function(){
-  var r=document.documentElement, KEY="lw-theme";
-  try{var s=localStorage.getItem(KEY); if(s) r.setAttribute("data-theme",s);}catch(e){}
-  function sysDark(){try{return matchMedia("(prefers-color-scheme: dark)").matches}catch(e){return true}}
-  var tb=document.getElementById("themeToggle");
-  if(tb) tb.addEventListener("click",function(){
-    var now=r.getAttribute("data-theme")||(sysDark()?"dark":"light");
-    var next=now==="dark"?"light":"dark";
-    r.setAttribute("data-theme",next);
-    try{localStorage.setItem(KEY,next)}catch(e){}
-  });
-
   // Copy tracked links with the real origin.
   document.querySelectorAll(".copy").forEach(function(b){
     b.addEventListener("click",function(){
@@ -727,8 +983,9 @@ function page(title, inner) {
   // Inline destination edit toggle.
   document.querySelectorAll("[data-edit]").forEach(function(b){
     b.addEventListener("click",function(){
-      var tr=b.closest("tr"); tr.classList.add("editing");
-      var inp=tr.querySelector(".editform .in"); if(inp){inp.focus();inp.select();}
+      var box=b.closest(".lcard")||b.closest("tr"); box.classList.add("editing");
+      var inp=box.querySelector(".editform .in"); if(inp){inp.focus();inp.select();}
+      if(typeof layout==="function") layout();
     });
   });
 
@@ -745,6 +1002,67 @@ function page(title, inner) {
     var ms=+e.getAttribute("data-ts");
     e.textContent=rel(ms); e.title=new Date(ms).toLocaleString();
   });
+
+  // Masonry layout for the cards (block fallback if JS is off).
+  var grid=document.getElementById("cards");
+  function layout(){
+    if(!grid) return;
+    var all=[].slice.call(grid.querySelectorAll(".lcard"));
+    var w=grid.clientWidth, gap=14, cols=w<720?1:2;
+    if(cols===1){
+      grid.style.position=""; grid.style.height="";
+      all.forEach(function(c){c.style.position="";c.style.width="";c.style.left="";c.style.top="";c.style.marginBottom="";});
+      return;
+    }
+    var colW=(w-gap*(cols-1))/cols, h=[0,0];
+    grid.style.position="relative";
+    all.forEach(function(c){
+      if(c.classList.contains("hidden")) return;
+      c.style.position="absolute"; c.style.width=colW+"px"; c.style.marginBottom="0";
+      var min=h[0]<=h[1]?0:1;
+      c.style.left=(min*(colW+gap))+"px"; c.style.top=h[min]+"px";
+      h[min]+=c.offsetHeight+gap;
+    });
+    grid.style.height=Math.max(h[0],h[1])+"px";
+  }
+  var _rt; window.addEventListener("resize",function(){clearTimeout(_rt);_rt=setTimeout(layout,120);});
+  window.addEventListener("load",layout);
+  if(document.fonts&&document.fonts.ready){try{document.fonts.ready.then(layout);}catch(e){}}
+
+  // "Show more" opens the rest of a card's activity list.
+  document.querySelectorAll(".showmore").forEach(function(b){
+    b.addEventListener("click",function(){
+      var card=b.closest(".lcard");
+      card.querySelectorAll(".ev-extra").forEach(function(x){x.classList.toggle("show")});
+      var open=b.classList.toggle("open");
+      b.textContent=open?"Show less":("Show "+b.getAttribute("data-n")+" more");
+      layout();
+    });
+  });
+
+  // Filter bar: search + group + status.
+  if(grid){
+    var q=document.getElementById("q"), fg=document.getElementById("fgroup"), fs=document.getElementById("fstatus");
+    var cards=[].slice.call(grid.querySelectorAll(".lcard")), status="all";
+    function apply(){
+      var term=(q&&q.value||"").trim().toLowerCase(), grp=(fg&&fg.value||""), shown=0;
+      cards.forEach(function(c){
+        var ok=true;
+        if(term && c.getAttribute("data-label").indexOf(term)<0 && c.getAttribute("data-dest").indexOf(term)<0 && c.getAttribute("data-slug").indexOf(term)<0) ok=false;
+        if(grp && c.getAttribute("data-group")!==grp) ok=false;
+        if(status==="opened" && c.getAttribute("data-opened")!=="1") ok=false;
+        if(status==="new" && c.getAttribute("data-opened")!=="0") ok=false;
+        if(status==="fwd" && c.getAttribute("data-forwarded")!=="1") ok=false;
+        c.classList.toggle("hidden",!ok); if(ok) shown++;
+      });
+      var nr=document.getElementById("noresult"); if(nr) nr.style.display=shown?"none":"block";
+      layout();
+    }
+    if(q) q.addEventListener("input",apply);
+    if(fg) fg.addEventListener("change",apply);
+    if(fs) fs.addEventListener("click",function(e){var b=e.target.closest(".seg"); if(!b) return; fs.querySelectorAll(".seg").forEach(function(x){x.classList.remove("on")}); b.classList.add("on"); status=b.getAttribute("data-f"); apply();});
+  }
+  layout();
 })();
 </script></body></html>`;
 }
