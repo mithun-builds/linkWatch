@@ -399,6 +399,7 @@ async function dashboard(request, env, auth) {
           </div>
         </div>
         <div class="hero-actions">
+          <button type="button" class="btn primary" data-open-new>${ICON.plus}<span>New link</span></button>
           ${myExcluded
             ? `<form method="POST" action="/admin/exclude/${myHash}/delete"><button class="btn sm excluded" title="Stop excluding your IP — your opens will count again">${ICON.check}<span>You're excluded</span></button></form>`
             : `<form method="POST" action="/admin/exclude"><button class="btn sm" title="Stop counting opens from your current IP (and remove past ones)">${ICON.shield}<span>Exclude my IP</span></button></form>`}
@@ -413,9 +414,10 @@ async function dashboard(request, env, auth) {
         ${tile(forwarded, "Forwarded", forwarded ? "warn" : "", ICON.send)}
       </section>
 
-      <details class="newlink"${links.length === 0 ? " open" : ""}>
-        <summary class="newbtn"><span class="pls">${ICON.plus}</span><span>New tracked link</span></summary>
-        <div class="card form-card">
+      <div class="modal" id="newModal" aria-hidden="true">
+        <div class="modal-backdrop" data-close></div>
+        <div class="modal-card" role="dialog" aria-modal="true" aria-label="New tracked link">
+          <div class="modal-head"><h2>New tracked link</h2><button type="button" class="icon-btn" data-close aria-label="Close">${ICON.close}</button></div>
           <form method="POST" action="/admin/links" class="grid">
             <label class="f-wide">Label <span class="hint">what or who it's for</span><input class="in" name="label" placeholder="Acme — pitch deck" required></label>
             <label class="f-wide">Destination URL <span class="hint">where the link redirects</span><input class="in" name="destination" type="url" placeholder="https://..." required></label>
@@ -430,10 +432,10 @@ async function dashboard(request, env, auth) {
             <div class="f-actions"><button class="btn primary" type="submit">${ICON.plus}<span>Create link</span></button></div>
           </form>
         </div>
-      </details>
+      </div>
 
       ${links.length === 0
-        ? `<div class="card empty"><div class="empty-ic">${ICON.eye}</div><div class="empty-t">No links yet</div><div class="muted">Create one above to get your first tracked link.</div></div>`
+        ? `<div class="card empty"><div class="empty-ic">${ICON.eye}</div><div class="empty-t">No links yet</div><div class="muted">Create your first tracked link to start tracking opens.</div><div style="margin-top:16px"><button type="button" class="btn primary" data-open-new>${ICON.plus}<span>New tracked link</span></button></div></div>`
         : `<div class="toolbar">
             <div class="search">${ICON.search}<input class="in" id="q" placeholder="Search links…" autocomplete="off"></div>
             ${groups.length ? `<div class="selwrap"><select id="fgroup"><option value="">All groups</option>${groups
@@ -702,6 +704,7 @@ const ICON = {
   search: SVG('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'),
   arrowRight: SVG('<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>'),
   shield: SVG('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>'),
+  close: SVG('<path d="M18 6 6 18M6 6l12 12"/>', 2),
 };
 
 // Brand mark: a tilted "link" pill with a click spark — the pill colour follows
@@ -776,8 +779,8 @@ function page(title, inner) {
 
   /* Hero header */
   .hero{display:flex;align-items:center;justify-content:space-between;gap:18px;
-    padding:22px 24px;border-radius:var(--r-lg);background:var(--hero);
-    border:1px solid var(--line);box-shadow:var(--shadow-lg);margin-bottom:22px}
+    padding:22px 24px;border-radius:var(--r-lg);background:linear-gradient(135deg,#588157,#36513c);
+    border:1px solid transparent;box-shadow:var(--shadow-lg);color:#fff;margin-bottom:22px}
   .brand{display:flex;align-items:center;gap:14px}
   .logo-chip{width:52px;height:52px;border-radius:15px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
     background:var(--accent-soft);border:1px solid var(--line);box-shadow:inset 0 1px 0 #fff,0 0 0 4px var(--accent-ring)}
@@ -787,7 +790,25 @@ function page(title, inner) {
   .logo-chip.sm .logo{width:27px;height:27px}
   .wm{font-size:22px;font-weight:700;letter-spacing:-.025em;line-height:1.1}
   .tag{font-size:12.5px;color:var(--muted);margin-top:3px;letter-spacing:.01em}
-  .hero-actions{display:flex;align-items:center;gap:10px}
+  .hero-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+  .hero .wm{color:#fff}
+  .hero .tag{color:rgba(255,255,255,.82)}
+  .hero .logo-chip{background:#fff;border-color:rgba(255,255,255,.5);box-shadow:0 2px 8px rgba(0,0,0,.16)}
+  .hero-actions .btn{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.32);color:#fff;box-shadow:none}
+  .hero-actions .btn:hover{background:rgba(255,255,255,.26);border-color:rgba(255,255,255,.5);transform:translateY(-1px)}
+  .hero-actions .btn.primary{background:#fff;color:#2f4537;border-color:transparent;box-shadow:0 2px 10px rgba(0,0,0,.14)}
+  .hero-actions .btn.primary:hover{background:#eef3ea;filter:none}
+  .hero-actions .btn.excluded{background:rgba(255,255,255,.26);color:#fff;border-color:rgba(255,255,255,.5)}
+
+  /* Pop-out modal */
+  .modal{position:fixed;inset:0;z-index:60;display:none;align-items:flex-start;justify-content:center;padding:48px 16px}
+  .modal.open{display:flex}
+  .modal-backdrop{position:fixed;inset:0;background:rgba(18,38,28,.45)}
+  .modal-card{position:relative;width:100%;max-width:560px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:0 24px 64px rgba(18,38,28,.28);padding:22px 22px 24px;max-height:calc(100dvh - 96px);overflow:auto;animation:lwpop .16s ease}
+  @keyframes lwpop{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  .modal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+  .modal-head h2{margin:0;font-size:17px;font-weight:700;letter-spacing:-.02em}
+  body.modal-open{overflow:hidden}
 
   /* Buttons */
   .btn{display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);color:var(--fg);
@@ -970,6 +991,14 @@ function page(title, inner) {
 </style></head><body>${inner}
 <script>
 (function(){
+  // New-link pop-out modal.
+  var newModal=document.getElementById("newModal");
+  function openNew(){ if(!newModal) return; newModal.classList.add("open"); newModal.setAttribute("aria-hidden","false"); document.body.classList.add("modal-open"); var f=newModal.querySelector("input,textarea,select"); if(f) f.focus(); }
+  function closeNew(){ if(!newModal) return; newModal.classList.remove("open"); newModal.setAttribute("aria-hidden","true"); document.body.classList.remove("modal-open"); }
+  document.querySelectorAll("[data-open-new]").forEach(function(b){ b.addEventListener("click",openNew); });
+  if(newModal) newModal.querySelectorAll("[data-close]").forEach(function(b){ b.addEventListener("click",closeNew); });
+  document.addEventListener("keydown",function(e){ if(e.key==="Escape") closeNew(); });
+
   // Copy tracked links with the real origin.
   document.querySelectorAll(".copy").forEach(function(b){
     b.addEventListener("click",function(){
