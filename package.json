@@ -2,7 +2,7 @@
   "name": "linkwatch",
   "version": "1.0.0",
   "private": true,
-  "description": "Per-recipient tracked links for your resume and LinkedIn. One Cloudflare Worker + D1. See who opened your CV and when.",
+  "description": "Tracked links with open analytics. One Cloudflare Worker + D1. Make a short link to any URL and see who opened it, when, and whether it was forwarded.",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",

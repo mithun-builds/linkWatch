@@ -1,9 +1,14 @@
-// linkWatch — per-recipient tracked links for your resume + LinkedIn.
-// One Cloudflare Worker + D1. GET /cv/<slug> logs the open and redirects to your
-// resume PDF; GET /in/<slug> does the same for LinkedIn. /dashboard shows who
-// opened what, when, and how often (a password you set guards it).
+// linkWatch — tracked links with open analytics, on one Cloudflare Worker + D1.
+//
+// Make a short link to ANY destination URL. Share it (email, DM, doc, anywhere).
+// GET /l/<slug> logs the open and redirects to the destination. The /dashboard
+// (password-protected) shows who opened each link, when, how often, and whether
+// it looks forwarded. No pixel, no tracking script on the destination.
+//
+// Common uses: a resume or portfolio PDF, a pitch deck, a proposal, a pricing
+// page, a Calendly link, a download — anything you'd want to know was opened.
 
-const SCANNER_WINDOW_MS = 60_000; // hits within 60s of "sent" are treated as mail-scanner noise
+const SCANNER_WINDOW_MS = 60_000; // opens within 60s of "shared" are treated as mail-scanner noise
 
 // User-agent substrings that mean "a machine opened this", not a person.
 // Corporate mail security (Proofpoint, Mimecast, Microsoft SafeLinks, Barracuda),
@@ -26,25 +31,19 @@ export default {
     const path = url.pathname;
 
     try {
-      // --- Tracked redirects -------------------------------------------------
+      // --- Tracked redirect --------------------------------------------------
       let m;
-      if ((m = path.match(/^\/cv\/([A-Za-z0-9_-]+)\/?$/))) {
-        return await handleHit(request, env, ctx, m[1], "cv");
-      }
-      if ((m = path.match(/^\/in\/([A-Za-z0-9_-]+)\/?$/))) {
-        return await handleHit(request, env, ctx, m[1], "in");
+      if ((m = path.match(/^\/l\/([A-Za-z0-9_-]+)\/?$/))) {
+        return await handleHit(request, env, ctx, m[1]);
       }
 
       // --- Admin surface (auth required) ------------------------------------
       if (path === "/dashboard" || path.startsWith("/admin") || path === "/export.csv") {
         const auth = checkAuth(request, env);
-        if (!auth.ok) return loginPage(url);
+        if (!auth.ok) return loginPage();
 
         if (path === "/admin/init" && request.method === "GET") {
           return await initDb(env, auth);
-        }
-        if (path === "/admin/settings" && request.method === "POST") {
-          return await saveSettings(request, env, auth);
         }
         if (path === "/dashboard" && request.method === "GET") {
           return await dashboard(env, auth);
@@ -52,11 +51,14 @@ export default {
         if (path === "/export.csv" && request.method === "GET") {
           return await exportCsv(env, auth);
         }
-        if (path === "/admin/recipients" && request.method === "POST") {
-          return await addRecipient(request, env, auth);
+        if (path === "/admin/links" && request.method === "POST") {
+          return await addLink(request, env, auth);
         }
-        if ((m = path.match(/^\/admin\/recipients\/([A-Za-z0-9_-]+)\/(sent|replied|delete)$/)) && request.method === "POST") {
-          return await recipientAction(env, auth, m[1], m[2]);
+        if ((m = path.match(/^\/admin\/links\/([A-Za-z0-9_-]+)\/(shared|delete)$/)) && request.method === "POST") {
+          return await linkAction(env, auth, m[1], m[2]);
+        }
+        if ((m = path.match(/^\/admin\/links\/([A-Za-z0-9_-]+)\/destination$/)) && request.method === "POST") {
+          return await updateDestination(request, env, auth, m[1]);
         }
         return withAuthCookie(new Response("Not found", { status: 404 }), auth);
       }
@@ -83,34 +85,23 @@ export default {
 // Hit handling
 // ---------------------------------------------------------------------------
 
-async function handleHit(request, env, ctx, slug, kind) {
-  // Default targets come from the dashboard Settings panel (stored in D1),
-  // falling back to wrangler.toml vars if you never set them in the UI.
-  const settings = await getSettings(env);
-  const defResume = settings.resume_url || env.RESUME_URL;
-  const defLinkedin = settings.linkedin_url || env.LINKEDIN_URL;
+async function handleHit(request, env, ctx, slug) {
+  const row = await env.DB.prepare("SELECT destination FROM links WHERE slug = ?").bind(slug).first();
 
-  const rec = await env.DB.prepare("SELECT * FROM recipients WHERE slug = ?")
-    .bind(slug)
-    .first();
-
-  // Unknown slug: redirect to the default target anyway (so a stray/old link still
-  // lands somewhere sensible) but log nothing.
-  const fallback = kind === "cv" ? defResume : defLinkedin;
-  if (!rec) return redirect(fallback || "/");
-
-  const target =
-    kind === "cv"
-      ? rec.resume_url || defResume
-      : rec.linkedin_url || defLinkedin;
+  // Unknown slug: send to the configured fallback if there is one, else 404.
+  if (!row) {
+    return env.DEFAULT_URL
+      ? redirect(env.DEFAULT_URL)
+      : new Response("Unknown link", { status: 404, headers: { "content-type": "text/plain" } });
+  }
 
   // Log in the background so the redirect is instant.
-  ctx.waitUntil(logEvent(request, env, slug, kind));
+  ctx.waitUntil(logEvent(request, env, slug));
 
-  return redirect(target || "/");
+  return redirect(row.destination || env.DEFAULT_URL || "/");
 }
 
-async function logEvent(request, env, slug, kind) {
+async function logEvent(request, env, slug) {
   try {
     const ua = request.headers.get("user-agent") || "";
     const referer = request.headers.get("referer") || "";
@@ -122,9 +113,9 @@ async function logEvent(request, env, slug, kind) {
     const ipHash = await hashIp(request, env);
 
     await env.DB.prepare(
-      "INSERT INTO events (slug, kind, ts, ip_hash, ua, referer, country, is_bot) VALUES (?,?,?,?,?,?,?,?)"
+      "INSERT INTO events (slug, ts, ip_hash, ua, referer, country, is_bot) VALUES (?,?,?,?,?,?,?)"
     )
-      .bind(slug, kind, Date.now(), ipHash, ua.slice(0, 400), referer.slice(0, 300), country, isBot)
+      .bind(slug, Date.now(), ipHash, ua.slice(0, 400), referer.slice(0, 300), country, isBot)
       .run();
   } catch (_) {
     // Never let logging failures affect the redirect path.
@@ -210,7 +201,7 @@ function timingSafeEqual(a, b) {
   return diff === 0;
 }
 
-function loginPage(url) {
+function loginPage() {
   const body = page(
     "linkWatch — sign in",
     `<div class="card" style="max-width:420px;margin:12vh auto;">
@@ -222,10 +213,7 @@ function loginPage(url) {
       </form>
     </div>`
   );
-  return new Response(body, {
-    status: 401,
-    headers: { "content-type": "text/html; charset=utf-8" },
-  });
+  return new Response(body, { status: 401, headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
 // ---------------------------------------------------------------------------
@@ -234,14 +222,12 @@ function loginPage(url) {
 
 async function initDb(env, auth) {
   const stmts = [
-    `CREATE TABLE IF NOT EXISTS recipients (
-      slug TEXT PRIMARY KEY, company TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT '',
-      created_at INTEGER NOT NULL, sent_at INTEGER, replied INTEGER NOT NULL DEFAULT 0,
-      resume_url TEXT, linkedin_url TEXT, notes TEXT)`,
+    `CREATE TABLE IF NOT EXISTS links (
+      slug TEXT PRIMARY KEY, label TEXT NOT NULL DEFAULT '', destination TEXT NOT NULL DEFAULT '',
+      grp TEXT, created_at INTEGER NOT NULL, shared_at INTEGER, note TEXT)`,
     `CREATE TABLE IF NOT EXISTS events (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, kind TEXT NOT NULL, ts INTEGER NOT NULL,
+      id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, ts INTEGER NOT NULL,
       ip_hash TEXT, ua TEXT, referer TEXT, country TEXT, is_bot INTEGER NOT NULL DEFAULT 0)`,
-    `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
     `CREATE INDEX IF NOT EXISTS idx_events_slug ON events (slug)`,
     `CREATE INDEX IF NOT EXISTS idx_events_ts ON events (ts)`,
   ];
@@ -249,64 +235,43 @@ async function initDb(env, auth) {
   return withAuthCookie(redirectTo("/dashboard"), auth);
 }
 
-async function getSettings(env) {
-  try {
-    const rows = (await env.DB.prepare("SELECT key, value FROM settings").all()).results || [];
-    const out = {};
-    for (const r of rows) out[r.key] = r.value;
-    return out;
-  } catch (_) {
-    return {};
-  }
-}
-
-async function saveSettings(request, env, auth) {
+async function addLink(request, env, auth) {
   const form = await request.formData();
-  const resume = (form.get("resume_url") || "").toString().trim();
-  const linkedin = (form.get("linkedin_url") || "").toString().trim();
-  const upsert =
-    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
-  await env.DB.prepare(upsert).bind("resume_url", resume).run();
-  await env.DB.prepare(upsert).bind("linkedin_url", linkedin).run();
-  return withAuthCookie(redirectTo("/dashboard"), auth);
-}
-
-async function addRecipient(request, env, auth) {
-  const form = await request.formData();
-  const company = (form.get("company") || "").toString().trim();
-  const role = (form.get("role") || "").toString().trim();
+  const label = (form.get("label") || "").toString().trim();
+  const destination = (form.get("destination") || "").toString().trim();
+  const grp = (form.get("group") || "").toString().trim() || null;
+  const note = (form.get("note") || "").toString().trim() || null;
   let slug = (form.get("slug") || "").toString().trim();
-  const resume_url = (form.get("resume_url") || "").toString().trim() || null;
-  const linkedin_url = (form.get("linkedin_url") || "").toString().trim() || null;
-  const notes = (form.get("notes") || "").toString().trim() || null;
 
-  slug = slug ? slugify(slug) : slugify(company) || randomSlug();
+  slug = slug ? slugify(slug) : slugify(label) || randomSlug();
   if (!slug) slug = randomSlug();
 
-  // Avoid collisions by suffixing.
-  const exists = await env.DB.prepare("SELECT 1 FROM recipients WHERE slug = ?").bind(slug).first();
+  const exists = await env.DB.prepare("SELECT 1 FROM links WHERE slug = ?").bind(slug).first();
   if (exists) slug = `${slug}-${randomSlug(3)}`;
 
   await env.DB.prepare(
-    "INSERT INTO recipients (slug, company, role, created_at, resume_url, linkedin_url, notes) VALUES (?,?,?,?,?,?,?)"
+    "INSERT INTO links (slug, label, destination, grp, created_at, note) VALUES (?,?,?,?,?,?)"
   )
-    .bind(slug, company, role, Date.now(), resume_url, linkedin_url, notes)
+    .bind(slug, label, destination, grp, Date.now(), note)
     .run();
 
   return withAuthCookie(redirectTo("/dashboard"), auth);
 }
 
-async function recipientAction(env, auth, slug, action) {
-  if (action === "sent") {
-    await env.DB.prepare("UPDATE recipients SET sent_at = ? WHERE slug = ?").bind(Date.now(), slug).run();
-  } else if (action === "replied") {
-    await env.DB.prepare("UPDATE recipients SET replied = CASE replied WHEN 1 THEN 0 ELSE 1 END WHERE slug = ?")
-      .bind(slug)
-      .run();
+async function linkAction(env, auth, slug, action) {
+  if (action === "shared") {
+    await env.DB.prepare("UPDATE links SET shared_at = ? WHERE slug = ?").bind(Date.now(), slug).run();
   } else if (action === "delete") {
     await env.DB.prepare("DELETE FROM events WHERE slug = ?").bind(slug).run();
-    await env.DB.prepare("DELETE FROM recipients WHERE slug = ?").bind(slug).run();
+    await env.DB.prepare("DELETE FROM links WHERE slug = ?").bind(slug).run();
   }
+  return withAuthCookie(redirectTo("/dashboard"), auth);
+}
+
+async function updateDestination(request, env, auth, slug) {
+  const form = await request.formData();
+  const destination = (form.get("destination") || "").toString().trim();
+  await env.DB.prepare("UPDATE links SET destination = ? WHERE slug = ?").bind(destination, slug).run();
   return withAuthCookie(redirectTo("/dashboard"), auth);
 }
 
@@ -335,41 +300,12 @@ function redirectTo(location) {
 // ---------------------------------------------------------------------------
 
 async function dashboard(env, auth) {
-  const recipients = (await env.DB.prepare("SELECT * FROM recipients ORDER BY created_at DESC").all()).results || [];
-  const settings = await getSettings(env);
-  const needLinks = !settings.resume_url;
+  const links = (await env.DB.prepare("SELECT * FROM links ORDER BY created_at DESC").all()).results || [];
+  const agg = await aggregate(env);
 
-  // Aggregate events per (slug, kind). "Human" excludes bots and the first-minute
-  // scanner window after you mark a link sent.
-  const scannerClause =
-    "(r.sent_at IS NOT NULL AND e.ts >= r.sent_at AND e.ts < r.sent_at + " + SCANNER_WINDOW_MS + ")";
-  const humanClause = "e.is_bot = 0 AND NOT " + scannerClause;
-
-  const aggRows =
-    (
-      await env.DB.prepare(
-        `SELECT e.slug AS slug, e.kind AS kind,
-           SUM(CASE WHEN ${humanClause} THEN 1 ELSE 0 END) AS human,
-           COUNT(*) AS total,
-           SUM(CASE WHEN e.is_bot = 1 OR ${scannerClause} THEN 1 ELSE 0 END) AS filtered,
-           MAX(CASE WHEN ${humanClause} THEN e.ts ELSE NULL END) AS last_human,
-           COUNT(DISTINCT CASE WHEN e.is_bot = 0 THEN e.ip_hash ELSE NULL END) AS sources,
-           COUNT(DISTINCT CASE WHEN e.is_bot = 0 THEN date(e.ts/1000,'unixepoch') ELSE NULL END) AS days
-         FROM events e JOIN recipients r ON r.slug = e.slug
-         GROUP BY e.slug, e.kind`
-      ).all()
-    ).results || [];
-
-  const agg = {};
-  for (const row of aggRows) {
-    agg[row.slug] = agg[row.slug] || {};
-    agg[row.slug][row.kind] = row;
-  }
-
-  const rows = recipients.map((r) => renderRow(r, agg[r.slug] || {})).join("");
-
-  const totalPeople = recipients.length;
-  const opened = recipients.filter((r) => (agg[r.slug]?.cv?.human || 0) > 0).length;
+  const rows = links.map((l) => renderRow(l, agg[l.slug] || {})).join("");
+  const total = links.length;
+  const opened = links.filter((l) => (agg[l.slug]?.human || 0) > 0).length;
 
   const body = page(
     "linkWatch",
@@ -377,50 +313,38 @@ async function dashboard(env, auth) {
       <div class="head">
         <h1>linkWatch</h1>
         <div class="stats">
-          <span><b>${totalPeople}</b> recipients</span>
-          <span><b>${opened}</b> opened the resume</span>
+          <span><b>${total}</b> links</span>
+          <span><b>${opened}</b> opened</span>
         </div>
       </div>
 
-      <details class="card addbox"${needLinks ? " open" : ""}>
-        <summary>⚙ Resume &amp; LinkedIn links${needLinks ? ' <span class="pill warn">set these first</span>' : ""}</summary>
-        <form method="POST" action="/admin/settings" class="grid">
-          <label>Resume link <span class="muted">(paste your Google Drive share link)</span><input class="in" name="resume_url" value="${esc(settings.resume_url || "")}" placeholder="https://drive.google.com/file/d/.../view"></label>
-          <label>LinkedIn URL<input class="in" name="linkedin_url" value="${esc(settings.linkedin_url || "")}" placeholder="https://www.linkedin.com/in/you"></label>
-          <button class="btn primary" type="submit">Save links</button>
-        </form>
-        <p class="muted small" style="margin:10px 0 0">These are the defaults every /cv and /in link points to. Paste a Drive "Anyone with the link" share URL — no need to redeploy. Override per person in Add recipient below.</p>
-      </details>
-
-      <details class="card addbox">
-        <summary>+ Add recipient</summary>
-        <form method="POST" action="/admin/recipients" class="grid">
-          <label>Company<input class="in" name="company" placeholder="Acme Corp" required></label>
-          <label>Role<input class="in" name="role" placeholder="Senior PM"></label>
-          <label>Custom slug <span class="muted">(optional)</span><input class="in" name="slug" placeholder="auto from company"></label>
-          <label>Resume URL override <span class="muted">(optional)</span><input class="in" name="resume_url" placeholder="defaults to global"></label>
-          <label>LinkedIn URL override <span class="muted">(optional)</span><input class="in" name="linkedin_url" placeholder="defaults to global"></label>
-          <label>Notes<input class="in" name="notes" placeholder="met at meetup / referred by X"></label>
-          <button class="btn primary" type="submit">Create links</button>
+      <details class="card addbox"${links.length === 0 ? " open" : ""}>
+        <summary>+ New tracked link</summary>
+        <form method="POST" action="/admin/links" class="grid">
+          <label>Label <span class="muted">(what / who it's for)</span><input class="in" name="label" placeholder="Acme — pitch deck" required></label>
+          <label>Destination URL<input class="in" name="destination" type="url" placeholder="https://..." required></label>
+          <label>Group <span class="muted">(optional)</span><input class="in" name="group" placeholder="Q4 outreach"></label>
+          <label>Custom slug <span class="muted">(optional)</span><input class="in" name="slug" placeholder="auto from label"></label>
+          <label>Note <span class="muted">(optional)</span><input class="in" name="note" placeholder="referred by X / follow up Fri"></label>
+          <button class="btn primary" type="submit">Create link</button>
         </form>
       </details>
 
-      ${recipients.length === 0
-        ? `<div class="card empty">No recipients yet. Add one above to get your first tracked link.</div>`
+      ${links.length === 0
+        ? `<div class="card empty">No links yet. Create one above to get your first tracked link.</div>`
         : `<div class="tablewrap"><table>
             <thead><tr>
-              <th>Recipient</th><th>Links</th><th class="num">CV opens</th>
-              <th>Last opened</th><th class="num">Sources</th><th class="num">LinkedIn</th>
-              <th>Status</th><th></th>
+              <th>Link</th><th>Destination</th><th>Share</th><th class="num">Opens</th>
+              <th>Last opened</th><th class="num">Sources</th><th>Status</th><th></th>
             </tr></thead>
             <tbody>${rows}</tbody>
           </table></div>`
       }
 
       <p class="foot muted">
-        "CV opens" counts human opens only — mail scanners and link unfurlers are filtered out,
-        as are hits in the first ${SCANNER_WINDOW_MS / 1000}s after you mark a link <b>sent</b>.
-        Several opens across multiple <b>sources</b> or days usually means it was forwarded internally.
+        "Opens" counts human opens only — mail scanners and link unfurlers are filtered out,
+        as are opens in the first ${SCANNER_WINDOW_MS / 1000}s after you mark a link <b>shared</b>.
+        Opens from more than one <b>source</b> or across several days usually means the link was forwarded.
         <a href="/export.csv">Export CSV</a>
       </p>
     </div>`
@@ -432,80 +356,84 @@ async function dashboard(env, auth) {
   );
 }
 
-function renderRow(r, a) {
-  const cv = a.cv || {};
-  const ln = a.in || {};
-  const human = cv.human || 0;
-  const sources = cv.sources || 0;
+// Per-link aggregate. "Human" excludes bots and the first-minute scanner window
+// after a link is marked shared.
+async function aggregate(env) {
+  const scannerClause =
+    "(r.shared_at IS NOT NULL AND e.ts >= r.shared_at AND e.ts < r.shared_at + " + SCANNER_WINDOW_MS + ")";
+  const humanClause = "e.is_bot = 0 AND NOT " + scannerClause;
+  const aggRows =
+    (
+      await env.DB.prepare(
+        `SELECT e.slug AS slug,
+           SUM(CASE WHEN ${humanClause} THEN 1 ELSE 0 END) AS human,
+           SUM(CASE WHEN e.is_bot = 1 OR ${scannerClause} THEN 1 ELSE 0 END) AS filtered,
+           MAX(CASE WHEN ${humanClause} THEN e.ts ELSE NULL END) AS last_human,
+           COUNT(DISTINCT CASE WHEN e.is_bot = 0 THEN e.ip_hash ELSE NULL END) AS sources,
+           COUNT(DISTINCT CASE WHEN e.is_bot = 0 THEN date(e.ts/1000,'unixepoch') ELSE NULL END) AS days
+         FROM events e JOIN links r ON r.slug = e.slug
+         GROUP BY e.slug`
+      ).all()
+    ).results || [];
+  const agg = {};
+  for (const row of aggRows) agg[row.slug] = row;
+  return agg;
+}
+
+function renderRow(l, a) {
+  const human = a.human || 0;
+  const sources = a.sources || 0;
   const forwarded = sources > 1;
-  const cvPath = `/cv/${r.slug}`;
-  const inPath = `/in/${r.slug}`;
+  const linkPath = `/l/${l.slug}`;
 
   const statusBits = [];
-  if (r.sent_at) statusBits.push(`<span class="pill">sent ${fmtDate(r.sent_at)}</span>`);
-  if (r.replied) statusBits.push(`<span class="pill ok">replied</span>`);
+  if (l.grp) statusBits.push(`<span class="pill">${esc(l.grp)}</span>`);
+  if (l.shared_at) statusBits.push(`<span class="pill">shared ${fmtDate(l.shared_at)}</span>`);
   if (forwarded) statusBits.push(`<span class="pill warn">forwarded?</span>`);
 
   return `<tr>
     <td>
-      <div class="who"><b>${esc(r.company) || "(no company)"}</b></div>
-      <div class="muted small">${esc(r.role)}${r.notes ? " · " + esc(r.notes) : ""}</div>
+      <div class="who"><b>${esc(l.label) || "(no label)"}</b></div>
+      <div class="muted small">/l/${esc(l.slug)}${l.note ? " · " + esc(l.note) : ""}</div>
     </td>
-    <td class="links">
-      <button class="copy" data-copy="${esc(cvPath)}" title="Copy resume link">CV ⧉</button>
-      <button class="copy" data-copy="${esc(inPath)}" title="Copy LinkedIn link">in ⧉</button>
+    <td class="destcell">
+      <form method="POST" action="/admin/links/${l.slug}/destination" class="editdest">
+        <input class="in dest" name="destination" value="${esc(l.destination)}" title="${esc(l.destination)}">
+        <button class="btn tiny" title="Save destination">Save</button>
+      </form>
     </td>
+    <td class="links"><button class="copy" data-copy="${esc(linkPath)}" title="Copy tracked link">copy ⧉</button></td>
     <td class="num"><b class="${human ? "hit" : "muted"}">${human}</b>${
-      cv.filtered ? `<div class="muted small">${cv.filtered} filtered</div>` : ""
+      a.filtered ? `<div class="muted small">${a.filtered} filtered</div>` : ""
     }</td>
-    <td>${cv.last_human ? fmtDateTime(cv.last_human) : '<span class="muted">—</span>'}${
-      cv.days > 1 ? `<div class="muted small">${cv.days} days</div>` : ""
+    <td>${a.last_human ? fmtDateTime(a.last_human) : '<span class="muted">—</span>'}${
+      a.days > 1 ? `<div class="muted small">${a.days} days</div>` : ""
     }</td>
     <td class="num">${sources || '<span class="muted">0</span>'}</td>
-    <td class="num">${ln.human || '<span class="muted">0</span>'}</td>
     <td>${statusBits.join(" ") || '<span class="muted">—</span>'}</td>
     <td class="actions">
-      <form method="POST" action="/admin/recipients/${r.slug}/sent"><button class="btn tiny" title="Set sent time (starts the scanner filter window)">${r.sent_at ? "Re-mark sent" : "Mark sent"}</button></form>
-      <form method="POST" action="/admin/recipients/${r.slug}/replied"><button class="btn tiny">${r.replied ? "Unreply" : "Replied"}</button></form>
-      <form method="POST" action="/admin/recipients/${r.slug}/delete" onsubmit="return confirm('Delete ${esc(r.company)} and its view history?')"><button class="btn tiny danger">Del</button></form>
+      <form method="POST" action="/admin/links/${l.slug}/shared"><button class="btn tiny" title="Set shared time (starts the scanner filter window)">${l.shared_at ? "Re-mark shared" : "Mark shared"}</button></form>
+      <form method="POST" action="/admin/links/${l.slug}/delete" onsubmit="return confirm('Delete &quot;${esc(l.label)}&quot; and its open history?')"><button class="btn tiny danger">Del</button></form>
     </td>
   </tr>`;
 }
 
 async function exportCsv(env, auth) {
-  const recipients = (await env.DB.prepare("SELECT * FROM recipients ORDER BY created_at DESC").all()).results || [];
-  const scannerClause =
-    "(r.sent_at IS NOT NULL AND e.ts >= r.sent_at AND e.ts < r.sent_at + " + SCANNER_WINDOW_MS + ")";
-  const humanClause = "e.is_bot = 0 AND NOT " + scannerClause;
-  const aggRows =
-    (
-      await env.DB.prepare(
-        `SELECT e.slug AS slug, e.kind AS kind,
-           SUM(CASE WHEN ${humanClause} THEN 1 ELSE 0 END) AS human,
-           MAX(CASE WHEN ${humanClause} THEN e.ts ELSE NULL END) AS last_human,
-           COUNT(DISTINCT CASE WHEN e.is_bot = 0 THEN e.ip_hash ELSE NULL END) AS sources
-         FROM events e JOIN recipients r ON r.slug = e.slug GROUP BY e.slug, e.kind`
-      ).all()
-    ).results || [];
-  const agg = {};
-  for (const row of aggRows) (agg[row.slug] = agg[row.slug] || {})[row.kind] = row;
+  const links = (await env.DB.prepare("SELECT * FROM links ORDER BY created_at DESC").all()).results || [];
+  const agg = await aggregate(env);
 
-  const header = ["company", "role", "slug", "cv_link", "in_link", "sent_at", "replied", "cv_opens", "last_opened", "sources", "linkedin_opens", "notes"];
+  const header = ["label", "group", "slug", "tracked_link", "destination", "shared_at", "opens", "last_opened", "sources", "note"];
   const lines = [header.join(",")];
-  for (const r of recipients) {
-    const cv = agg[r.slug]?.cv || {};
-    const ln = agg[r.slug]?.in || {};
+  for (const l of links) {
+    const a = agg[l.slug] || {};
     lines.push(
       [
-        r.company, r.role, r.slug,
-        `/cv/${r.slug}`, `/in/${r.slug}`,
-        r.sent_at ? new Date(r.sent_at).toISOString() : "",
-        r.replied ? "yes" : "no",
-        cv.human || 0,
-        cv.last_human ? new Date(cv.last_human).toISOString() : "",
-        cv.sources || 0,
-        ln.human || 0,
-        r.notes || "",
+        l.label, l.grp || "", l.slug, `/l/${l.slug}`, l.destination,
+        l.shared_at ? new Date(l.shared_at).toISOString() : "",
+        a.human || 0,
+        a.last_human ? new Date(a.last_human).toISOString() : "",
+        a.sources || 0,
+        l.note || "",
       ]
         .map(csv)
         .join(",")
@@ -566,7 +494,7 @@ function page(title, inner) {
   a{color:var(--accent)}
   .muted{color:var(--muted)}
   .small{font-size:12px}
-  .wrap{max-width:1040px;margin:0 auto}
+  .wrap{max-width:1100px;margin:0 auto}
   .head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:4px 0 16px}
   .stats{display:flex;gap:16px;color:var(--muted);font-size:13px}
   .stats b{color:var(--fg)}
@@ -583,20 +511,23 @@ function page(title, inner) {
   .btn.tiny{padding:4px 8px;font-size:12px}
   .btn.danger:hover{border-color:var(--danger);color:var(--danger)}
   .tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
-  table{border-collapse:collapse;width:100%;min-width:760px;background:var(--panel)}
+  table{border-collapse:collapse;width:100%;min-width:860px;background:var(--panel)}
   th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
   th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600}
   tr:last-child td{border-bottom:none}
   .num{text-align:right}
   .hit{color:var(--ok)}
   .who b{font-size:14px}
+  .destcell{min-width:220px}
+  .editdest{display:flex;gap:6px;align-items:center}
+  .in.dest{font-size:12px;padding:5px 7px}
   .links{white-space:nowrap}
-  .copy{background:var(--panel2);border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:3px 7px;font-size:12px;cursor:pointer;margin-right:4px}
+  .copy{background:var(--panel2);border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:3px 7px;font-size:12px;cursor:pointer}
   .copy:hover{border-color:var(--accent)}
   .copy.done{border-color:var(--ok);color:var(--ok)}
   .actions{white-space:nowrap}
   .actions form{display:inline-block;margin-right:4px}
-  .pill{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:2px 8px;font-size:11px;color:var(--muted);white-space:nowrap}
+  .pill{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:2px 8px;font-size:11px;color:var(--muted);white-space:nowrap;margin-bottom:2px}
   .pill.ok{color:var(--ok);border-color:var(--ok)}
   .pill.warn{color:var(--warn);border-color:var(--warn)}
   .empty{text-align:center;color:var(--muted)}
