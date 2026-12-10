@@ -537,6 +537,7 @@ function renderCard(l, a, events) {
         <form method="POST" action="/admin/links/${l.slug}/${l.shared_at ? "unshared" : "shared"}"><button class="icon-btn${l.shared_at ? " on" : ""}" title="${
     l.shared_at ? "Shared — click to unmark" : "Mark shared — starts the 60s scanner filter"
   }">${ICON.send}</button></form>
+        <button type="button" class="icon-btn" data-edit-link data-slug="${esc(l.slug)}" data-label="${esc(l.label || "")}" data-dest="${esc(l.destination || "")}" data-group="${esc(l.grp || "")}" data-note="${esc(l.note || "")}" title="Edit details">${ICON.edit}</button>
         <form method="POST" action="/admin/links/${l.slug}/delete" onsubmit="return confirm('Delete &quot;${esc(l.label)}&quot; and its open history?')"><button class="icon-btn danger" title="Delete">${ICON.trash}</button></form>
       </div>
     </div>
@@ -544,7 +545,7 @@ function renderCard(l, a, events) {
     <div class="lcard-mid">
       <button class="copy" data-copy="${esc(linkPath)}" title="Copy tracked link"><span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span><code>/l/${esc(l.slug)}</code></button>
       <span class="arrow">${ICON.arrowRight}</span>
-      <div class="destview"><a class="destlink" href="${dest}" target="_blank" rel="noreferrer noopener" title="${dest}">${esc(hostOf(l.destination))}${ICON.external}</a><button type="button" class="icon-btn sm" data-edit-link data-slug="${esc(l.slug)}" data-label="${esc(l.label || "")}" data-dest="${esc(l.destination || "")}" data-group="${esc(l.grp || "")}" data-note="${esc(l.note || "")}" title="Edit details">${ICON.edit}</button></div>
+      <div class="destview"><a class="destlink" href="${dest}" target="_blank" rel="noreferrer noopener" title="${dest}">${esc(hostOf(l.destination))}${ICON.external}</a></div>
     </div>
     <div class="lcard-stats">
       <div class="stat"><div class="s-n ${human ? "hit" : "zero"}">${human}</div><div class="s-l">Opens</div></div>
