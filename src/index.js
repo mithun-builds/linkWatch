@@ -60,6 +60,9 @@ export default {
         if ((m = path.match(/^\/admin\/links\/([A-Za-z0-9_-]+)\/update$/)) && request.method === "POST") {
           return await updateLink(request, env, auth, m[1]);
         }
+        if ((m = path.match(/^\/admin\/links\/([A-Za-z0-9_-]+)\/group$/)) && request.method === "POST") {
+          return await updateGroup(request, env, auth, m[1]);
+        }
         if ((m = path.match(/^\/admin\/links\/([A-Za-z0-9_-]+)\/destination$/)) && request.method === "POST") {
           return await updateDestination(request, env, auth, m[1]);
         }
@@ -295,6 +298,14 @@ async function updateDestination(request, env, auth, slug) {
   return withAuthCookie(redirectTo("/dashboard"), auth);
 }
 
+// Re-file a link into another group (or clear it) from the card's dropdown.
+async function updateGroup(request, env, auth, slug) {
+  const form = await request.formData();
+  const grp = (form.get("group") || "").toString().trim() || null;
+  await env.DB.prepare("UPDATE links SET grp = ? WHERE slug = ?").bind(grp, slug).run();
+  return withAuthCookie(redirectTo("/dashboard"), auth);
+}
+
 // Edit an existing link's details (label, destination, group, note) from the
 // same pop-out used to create one. Slug and open history are unchanged.
 async function updateLink(request, env, auth, slug) {
@@ -399,8 +410,8 @@ async function dashboard(request, env, auth) {
     ? !!(await env.DB.prepare("SELECT 1 FROM excludes WHERE ip_hash = ?").bind(myHash).first())
     : false;
 
-  const cards = links.map((l) => renderCard(l, agg[l.slug] || {}, evs[l.slug] || [])).join("");
   const groups = [...new Set(links.map((l) => l.grp).filter(Boolean))].sort();
+  const cards = links.map((l) => renderCard(l, agg[l.slug] || {}, evs[l.slug] || [], groups)).join("");
   const total = links.length;
   const opened = links.filter((l) => (agg[l.slug]?.human || 0) > 0).length;
   const totalOpens = links.reduce((s, l) => s + (agg[l.slug]?.human || 0), 0);
@@ -441,11 +452,11 @@ async function dashboard(request, env, auth) {
             <label class="f-wide">Label <span class="hint">what or who it's for</span><input class="in" name="label" placeholder="Acme — pitch deck" required></label>
             <label class="f-wide">Destination URL <span class="hint">where the link redirects</span><input class="in" name="destination" type="url" placeholder="https://..." required></label>
             <details class="moreopts">
-              <summary>Optional: group, note</summary>
+              <summary>Optional: group, description</summary>
               <div class="grid">
                 <label class="f-wide">Group <input class="in" name="group" list="lw-groups" autocomplete="off" placeholder="Q4 outreach"></label>
                 ${groups.length ? `<datalist id="lw-groups">${groups.map((g) => `<option value="${esc(g)}"></option>`).join("")}</datalist>` : ""}
-                <label class="f-wide">Note <input class="in" name="note" placeholder="referred by X / follow up Fri"></label>
+                <label class="f-wide">Description <span class="hint">a note to yourself — who it's for, when you sent it</span><textarea class="in" name="note" rows="2" placeholder="e.g. application to Smallest; sent 12 Dec"></textarea></label>
               </div>
             </details>
             <div class="f-actions"><button class="btn primary" type="submit">${ICON.plus}<span id="modalSubmit">Create link</span></button></div>
@@ -513,7 +524,7 @@ async function aggregate(env) {
   return agg;
 }
 
-function renderCard(l, a, events) {
+function renderCard(l, a, events, groups) {
   const human = a.human || 0;
   const sources = a.sources || 0;
   const forwarded = sources > 1;
@@ -521,19 +532,23 @@ function renderCard(l, a, events) {
   const dest = esc(l.destination || "");
   const activity = renderActivity(l, events || []);
   const chips = [];
-  if (l.grp) chips.push(`<span class="chip grp">${esc(l.grp)}</span>`);
-  if (l.shared_at) chips.push(`<span class="chip">shared ${fmtDate(l.shared_at)}</span>`);
   if (forwarded) chips.push(`<span class="chip warn">forwarded?</span>`);
+  const grpOptions =
+    `<option value=""${l.grp ? "" : " selected"}>No group</option>` +
+    (groups || [])
+      .map((g) => `<option value="${esc(g)}"${g === l.grp ? " selected" : ""}>${esc(g)}</option>`)
+      .join("");
   return `<article class="lcard" data-label="${esc((l.label || "").toLowerCase())}" data-dest="${esc(
     (l.destination || "").toLowerCase()
   )}" data-slug="${esc((l.slug || "").toLowerCase())}" data-group="${esc(l.grp || "")}" data-opened="${
     human > 0 ? 1 : 0
   }" data-forwarded="${forwarded ? 1 : 0}">
     <div class="lcard-top">
-      <div class="lcard-id"><span class="dot${human ? " on" : ""}"></span><div><div class="lbl">${esc(l.label) || "(no label)"}</div>${
-    l.note ? `<div class="note">${esc(l.note)}</div>` : ""
+      <div class="lcard-id"><span class="dot${human ? " on" : ""}"></span><div class="lcard-head"><div class="lbl" title="${esc(l.label || "")}">${esc(l.label) || "(no label)"}</div>${
+    l.note ? `<div class="lcard-desc">${esc(l.note)}</div>` : ""
   }</div></div>
       <div class="lcard-act">
+        <form method="POST" action="/admin/links/${l.slug}/group" class="grpform"><select name="group" class="grpsel${l.grp ? " set" : ""}" title="Group — change to re-file this link" onchange="this.form.submit()">${grpOptions}</select></form>
         <form method="POST" action="/admin/links/${l.slug}/${l.shared_at ? "unshared" : "shared"}"><button class="icon-btn${l.shared_at ? " on" : ""}" title="${
     l.shared_at ? "Shared — click to unmark" : "Mark shared — starts the 60s scanner filter"
   }">${ICON.send}</button></form>
@@ -874,6 +889,7 @@ function page(title, inner) {
   .in{background:#fff;border:1px solid var(--line);border-radius:var(--r-sm);color:var(--fg);padding:11px 13px;font-size:14px;width:100%;font-family:inherit;transition:.14s}
   .in::placeholder{color:var(--muted);opacity:.65}
   .in:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
+  textarea.in{resize:vertical;line-height:1.45;min-height:42px}
 
   /* Table */
   .tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);box-shadow:var(--shadow)}
@@ -937,12 +953,18 @@ function page(title, inner) {
   .lcard{display:flex;flex-direction:column;gap:13px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:18px;box-shadow:var(--shadow);transition:.16s}
   .lcard:hover{box-shadow:var(--shadow-lg);transform:translateY(-2px)}
   .lcard.hidden{display:none}
-  .lcard-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-  .lcard-id{display:flex;align-items:flex-start;gap:10px;min-width:0}
+  .lcard-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .lcard-id{display:flex;align-items:flex-start;gap:9px;min-width:0;flex:1 1 auto}
   .lcard-id .dot{margin-top:6px}
-  .lcard .lbl{font-weight:600;font-size:15px;line-height:1.25}
-  .lcard .note{font-size:11.5px;color:var(--muted);margin-top:4px}
+  .lcard-head{min-width:0}
+  .lcard .lbl{font-weight:600;font-size:15px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lcard-desc{font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:5px;white-space:pre-line}
   .lcard-act{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+  .grpform{margin:0;display:flex}
+  .grpsel{appearance:none;-webkit-appearance:none;max-width:118px;border:1px solid var(--line);border-radius:999px;color:var(--muted);background-color:var(--tile);font-family:inherit;font-size:11.5px;font-weight:500;padding:5px 23px 5px 11px;cursor:pointer;transition:.14s;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4L5 6.5L7.5 4' fill='none' stroke='%236b7a6e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center}
+  .grpsel.set{color:var(--accent);background-color:var(--accent-soft);border-color:transparent}
+  .grpsel:hover{border-color:var(--line2)}
+  .grpsel:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
   .lcard-chips{display:flex;flex-wrap:wrap}
   .lcard-mid{display:flex;flex-direction:column;align-items:stretch;gap:8px}
   .lcard-mid .arrow{color:var(--muted);display:flex;flex:0 0 auto}
