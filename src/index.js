@@ -544,8 +544,7 @@ function renderCard(l, a, events) {
     ${chips.length ? `<div class="lcard-chips">${chips.join("")}</div>` : ""}
     <div class="lcard-mid">
       <button class="copy" data-copy="${esc(linkPath)}" title="Copy tracked link"><span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span><code>/l/${esc(l.slug)}</code></button>
-      <span class="arrow">${ICON.arrowRight}</span>
-      <div class="destview"><a class="destlink" href="${dest}" target="_blank" rel="noreferrer noopener" title="${dest}">${esc(hostOf(l.destination))}${ICON.external}</a></div>
+      <div class="destview"><span class="arrow">${ICON.arrowRight}</span><a class="destlink" href="${dest}" target="_blank" rel="noreferrer noopener" title="${dest}">${esc(hostOf(l.destination))}${ICON.external}</a></div>
     </div>
     <div class="lcard-stats">
       <div class="stat"><div class="s-n ${human ? "hit" : "zero"}">${human}</div><div class="s-l">Opens</div></div>
@@ -891,17 +890,17 @@ function page(title, inner) {
   .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(88,129,87,.16)}
   .c-link .lbl{font-weight:600;font-size:14px}
   .c-link .note{font-size:11.5px;color:var(--muted);margin-top:7px}
-  .copy{display:inline-flex;align-items:center;gap:6px;background:var(--chip);border:1px solid var(--line);color:var(--muted);
-    border-radius:8px;padding:4px 9px;font-size:12px;cursor:pointer;transition:.14s;font-family:inherit}
+  .copy{display:flex;width:100%;justify-content:flex-start;align-items:center;gap:6px;background:var(--chip);border:1px solid var(--line);color:var(--muted);
+    border-radius:8px;padding:7px 11px;font-size:12px;cursor:pointer;transition:.14s;font-family:inherit;min-width:0}
   .copy:hover{color:var(--accent);border-color:var(--line2)}
   .copy svg{width:13px;height:13px}
-  .copy code{font-size:11.5px}
+  .copy code{font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .copy .ck{display:none;color:var(--ok)}
   .copy.done{color:var(--ok);border-color:var(--ok)}
   .copy.done .ci{display:none}.copy.done .ck{display:block}
   .c-dest{min-width:220px;max-width:310px}
-  .destview{display:flex;align-items:center;gap:8px}
-  .destlink{display:inline-flex;align-items:center;gap:6px;max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--fg);font-size:13.5px}
+  .destview{display:flex;align-items:center;gap:7px;width:100%;min-width:0}
+  .destlink{display:inline-flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--fg);font-size:13.5px}
   .destlink svg{width:13px;height:13px;color:var(--muted);flex:0 0 auto}
   .destlink:hover{color:var(--accent);text-decoration:none}
   .editform{display:none;align-items:center;gap:6px}
@@ -945,8 +944,8 @@ function page(title, inner) {
   .lcard .note{font-size:11.5px;color:var(--muted);margin-top:4px}
   .lcard-act{display:flex;align-items:center;gap:6px;flex:0 0 auto}
   .lcard-chips{display:flex;flex-wrap:wrap}
-  .lcard-mid{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
-  .lcard-mid .arrow{color:var(--muted);display:flex}
+  .lcard-mid{display:flex;flex-direction:column;align-items:stretch;gap:8px}
+  .lcard-mid .arrow{color:var(--muted);display:flex;flex:0 0 auto}
   .lcard-mid .arrow svg{width:15px;height:15px}
   .lcard-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;border-top:1px solid var(--line);padding-top:14px}
   .stat .s-n{font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
