@@ -543,23 +543,26 @@ function renderCard(l, a, events, groups) {
   )}" data-slug="${esc((l.slug || "").toLowerCase())}" data-group="${esc(l.grp || "")}" data-opened="${
     human > 0 ? 1 : 0
   }" data-forwarded="${forwarded ? 1 : 0}">
-    <div class="lcard-top">
-      <div class="lcard-id"><span class="dot${human ? " on" : ""}"></span><div class="lcard-head"><div class="lbl" title="${esc(l.label || "")}">${esc(l.label) || "(no label)"}</div>${
-    l.note ? `<div class="lcard-desc" title="${esc(l.note)}">${esc(l.note)}</div>` : ""
-  }</div></div>
+    <div class="lcard-head">
+      <div class="lcard-title"><span class="dot${human ? " on" : ""}"></span><span class="lbl">${esc(l.label) || "(no label)"}</span></div>
       <div class="lcard-act">
         <form method="POST" action="/admin/links/${l.slug}/group" class="grpform"><select name="group" class="grpsel${l.grp ? " set" : ""}" title="Group — change to re-file this link" onchange="this.form.submit()">${grpOptions}</select></form>
-        <form method="POST" action="/admin/links/${l.slug}/${l.shared_at ? "unshared" : "shared"}"><button class="icon-btn${l.shared_at ? " on" : ""}" title="${
+        <div class="actbtns">
+          ${l.note ? `<button type="button" class="icon-btn" data-desc-toggle aria-expanded="false" title="Show description">${ICON.note}</button>` : ""}
+          <form method="POST" action="/admin/links/${l.slug}/${l.shared_at ? "unshared" : "shared"}"><button class="icon-btn${l.shared_at ? " on" : ""}" title="${
     l.shared_at ? "Shared — click to unmark" : "Mark shared — starts the 60s scanner filter"
   }">${ICON.send}</button></form>
-        <button type="button" class="icon-btn" data-edit-link data-slug="${esc(l.slug)}" data-label="${esc(l.label || "")}" data-dest="${esc(l.destination || "")}" data-group="${esc(l.grp || "")}" data-note="${esc(l.note || "")}" title="Edit details">${ICON.edit}</button>
-        <form method="POST" action="/admin/links/${l.slug}/delete" onsubmit="return confirm('Delete &quot;${esc(l.label)}&quot; and its open history?')"><button class="icon-btn danger" title="Delete">${ICON.trash}</button></form>
+          <button type="button" class="icon-btn" data-edit-link data-slug="${esc(l.slug)}" data-label="${esc(l.label || "")}" data-dest="${esc(l.destination || "")}" data-group="${esc(l.grp || "")}" data-note="${esc(l.note || "")}" title="Edit details">${ICON.edit}</button>
+          <form method="POST" action="/admin/links/${l.slug}/delete" onsubmit="return confirm('Delete &quot;${esc(l.label)}&quot; and its open history?')"><button class="icon-btn danger" title="Delete">${ICON.trash}</button></form>
+        </div>
       </div>
     </div>
+    ${l.note ? `<div class="lcard-desc" data-desc hidden>${esc(l.note)}</div>` : ""}
     <div class="lcard-rule"></div>
     <div class="lcard-mid">
       <button class="copy" data-copy="${esc(linkPath)}" title="Copy tracked link"><span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span><code>/l/${esc(l.slug)}</code></button>
-      <div class="destview"><span class="arrow">${ICON.arrowRight}</span><a class="destlink" href="${dest}" target="_blank" rel="noreferrer noopener" title="${dest}">${esc(hostOf(l.destination))}${ICON.external}</a></div>
+      <span class="mid-arrow">${ICON.arrowRight}</span>
+      <a class="destlink" href="${dest}" target="_blank" rel="noreferrer noopener" title="${dest}"><span class="dhost">${esc(hostOf(l.destination))}</span>${ICON.external}</a>
     </div>
     <div class="lcard-stats">
       <div class="stat"><div class="s-n ${human ? "hit" : "zero"}">${human}</div><div class="s-l">Opens</div></div>
@@ -734,6 +737,7 @@ const ICON = {
   link: SVG('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'),
   activity: SVG('<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>', 2),
   info: SVG('<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>'),
+  note: SVG('<path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z"/><path d="M9 13h6M9 17h3"/>'),
   search: SVG('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'),
   arrowRight: SVG('<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>'),
   shield: SVG('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>'),
@@ -746,14 +750,14 @@ const ICON = {
 // line is the opens/activity over time.
 const LOGO = `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <rect x="2.5" y="9" width="27" height="14" rx="7" fill="none" stroke="currentColor" stroke-width="2.6"/>
-  <path d="M6 16 L11 16 L13.5 11.8 L16 16 L18.5 20.2 L21 16 L26 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M7.5 16 L11 16 L13.25 13.2 L16 16 L18.75 18.8 L21 16 L24.5 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`;
 
 // A legible badge version for the tab favicon (dark green badge, white mark).
 const FAVICON =
   "data:image/svg+xml," +
   encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1.5" y="1.5" width="29" height="29" rx="8.5" fill="#36513c"/><rect x="5" y="11" width="22" height="10" rx="5" fill="none" stroke="#ffffff" stroke-width="2.4"/><path d="M8 16 L12 16 L14 12.6 L16 16 L18 19.4 L20 16 L24 16" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1.5" y="1.5" width="29" height="29" rx="8.5" fill="#36513c"/><rect x="5" y="11" width="22" height="10" rx="5" fill="none" stroke="#ffffff" stroke-width="2.4"/><path d="M8 16 L12 16 L14 13.6 L16 16 L18 18.4 L20 16 L24 16" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
   );
 
 function tile(value, label, cls, icon) {
@@ -906,7 +910,7 @@ function page(title, inner) {
   .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(88,129,87,.16)}
   .c-link .lbl{font-weight:600;font-size:14px}
   .c-link .note{font-size:11.5px;color:var(--muted);margin-top:7px}
-  .copy{display:flex;width:100%;justify-content:flex-start;align-items:center;gap:6px;background:var(--chip);border:1px solid var(--line);color:var(--muted);
+  .copy{display:flex;flex:1 1 0;justify-content:flex-start;align-items:center;gap:6px;background:var(--chip);border:1px solid var(--line);color:var(--muted);
     border-radius:8px;padding:7px 11px;font-size:12px;cursor:pointer;transition:.14s;font-family:inherit;min-width:0}
   .copy:hover{color:var(--accent);border-color:var(--line2)}
   .copy svg{width:13px;height:13px}
@@ -915,8 +919,10 @@ function page(title, inner) {
   .copy.done{color:var(--ok);border-color:var(--ok)}
   .copy.done .ci{display:none}.copy.done .ck{display:block}
   .c-dest{min-width:220px;max-width:310px}
-  .destview{display:flex;align-items:center;gap:7px;width:100%;min-width:0}
-  .destlink{display:inline-flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--fg);font-size:13.5px}
+  .destlink{display:flex;align-items:center;gap:6px;flex:1 1 0;min-width:0;background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:7px 11px;color:var(--fg);font-size:12px}
+  .destlink:hover{color:var(--accent);border-color:var(--line2)}
+  .destlink svg{flex:0 0 auto;color:var(--muted)}
+  .dhost{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .destlink svg{width:13px;height:13px;color:var(--muted);flex:0 0 auto}
   .destlink:hover{color:var(--accent);text-decoration:none}
   .editform{display:none;align-items:center;gap:6px}
@@ -936,10 +942,10 @@ function page(title, inner) {
 
   /* Toolbar + filters */
   .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:18px}
-  .search{position:relative;flex:1 1 260px;min-width:200px}
+  .search{position:relative;flex:1 1 300px;min-width:200px}
   .search svg{position:absolute;left:13px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--muted);pointer-events:none}
   .search .in{height:42px;padding:0 14px 0 38px;border-radius:11px}
-  .filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .filters{display:flex;align-items:center;gap:10px;flex:0 1 auto;flex-wrap:wrap}
   .segs{display:inline-flex;align-items:center;height:42px;box-sizing:border-box;background:var(--tile);border:1px solid var(--line);border-radius:11px;padding:4px;gap:3px}
   .seg{border:none;background:transparent;color:var(--muted);font-family:inherit;font-size:12.5px;font-weight:500;padding:0 13px;height:100%;border-radius:8px;cursor:pointer;transition:.14s;white-space:nowrap;display:inline-flex;align-items:center}
   .seg:hover{color:var(--fg)}
@@ -947,6 +953,13 @@ function page(title, inner) {
   .selwrap{position:relative;display:inline-flex}
   .selwrap select{appearance:none;-webkit-appearance:none;height:42px;box-sizing:border-box;max-width:220px;background:#fff;border:1px solid var(--line);border-radius:11px;padding:0 34px 0 14px;font-family:inherit;font-size:12.5px;color:var(--fg);cursor:pointer;box-shadow:var(--shadow-sm);text-overflow:ellipsis}
   .selwrap::after{content:"";position:absolute;right:14px;top:50%;width:6px;height:6px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-75%) rotate(45deg);pointer-events:none}
+  @media (max-width:640px){
+    .filters{flex:1 1 100%}
+    .segs{flex:1 1 100%}
+    .seg{flex:1 1 0;justify-content:center;padding:0 6px}
+    .selwrap{flex:1 1 100%}
+    .selwrap select{width:100%;max-width:none}
+  }
 
   /* Link cards (masonry positioned by JS; block fallback without JS) */
   .cards{position:relative}
@@ -954,23 +967,24 @@ function page(title, inner) {
   .lcard{display:flex;flex-direction:column;gap:13px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:18px;box-shadow:var(--shadow);transition:.16s}
   .lcard:hover{box-shadow:var(--shadow-lg);transform:translateY(-2px)}
   .lcard.hidden{display:none}
-  .lcard-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
-  .lcard-id{display:flex;align-items:flex-start;gap:9px;min-width:0;flex:1 1 auto}
-  .lcard-id .dot{margin-top:6px}
-  .lcard-head{min-width:0}
-  .lcard .lbl{font-weight:600;font-size:15px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .lcard-desc{font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:5px;overflow-wrap:anywhere}
-  .lcard-rule{height:1px;background:var(--line);margin:-2px 0}
-  .lcard-act{display:flex;align-items:center;gap:6px;flex:0 0 auto}
-  .grpform{margin:0;display:flex}
-  .grpsel{appearance:none;-webkit-appearance:none;height:34px;box-sizing:border-box;max-width:122px;border:1px solid var(--line);border-radius:10px;color:var(--muted);background-color:#fff;font-family:inherit;font-size:12px;font-weight:500;padding:0 26px 0 12px;cursor:pointer;transition:.16s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:var(--shadow-sm);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4L5 6.5L7.5 4' fill='none' stroke='%236b7a6e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center}
+  .lcard-head{display:flex;flex-direction:column;gap:11px}
+  .lcard-title{display:block;overflow-wrap:anywhere}
+  .lcard-title .dot{display:inline-block;vertical-align:middle;margin:0 9px 2px 0}
+  .lcard .lbl{font-weight:600;font-size:15px;line-height:1.35}
+  .lcard-desc{font-size:12.5px;color:#555b61;line-height:1.5;overflow-wrap:anywhere;background:#f1f2f4;border:1px solid #e6e8eb;border-radius:8px;padding:9px 12px}
+  .icon-btn[data-desc-toggle][aria-expanded="true"]{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+  .lcard-rule{height:1px;background:var(--line);margin:-1px 0}
+  .lcard-act{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .actbtns{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+  .grpform{margin:0;display:flex;flex:1 1 auto;min-width:0}
+  .grpsel{appearance:none;-webkit-appearance:none;height:34px;box-sizing:border-box;width:100%;min-width:0;border:1px solid var(--line);border-radius:10px;color:var(--muted);background-color:#fff;font-family:inherit;font-size:12px;font-weight:500;padding:0 26px 0 12px;cursor:pointer;transition:.16s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:var(--shadow-sm);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4L5 6.5L7.5 4' fill='none' stroke='%236b7a6e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center}
   .grpsel.set{color:var(--accent);background-color:var(--accent-soft);border-color:transparent}
   .grpsel:hover{border-color:var(--line2);color:var(--accent)}
   .grpsel:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
   .lcard-chips{display:flex;flex-wrap:wrap}
-  .lcard-mid{display:flex;flex-direction:column;align-items:stretch;gap:8px}
-  .lcard-mid .arrow{color:var(--muted);display:flex;flex:0 0 auto}
-  .lcard-mid .arrow svg{width:15px;height:15px}
+  .lcard-mid{display:flex;align-items:center;gap:9px;min-width:0}
+  .mid-arrow{color:var(--muted);display:flex;flex:0 0 auto}
+  .mid-arrow svg{width:15px;height:15px}
   .lcard-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;border-top:1px solid var(--line);padding-top:14px}
   .stat .s-n{font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .stat .s-n.hit{color:var(--ok)}.stat .s-n.zero{color:var(--line2)}
@@ -1054,6 +1068,19 @@ function page(title, inner) {
   document.querySelectorAll("[data-edit-link]").forEach(function(b){ b.addEventListener("click",function(){ openEdit(b); }); });
   if(newModal) newModal.querySelectorAll("[data-close]").forEach(function(b){ b.addEventListener("click",closeNew); });
   document.addEventListener("keydown",function(e){ if(e.key==="Escape") closeNew(); });
+
+  // Toggle the (hidden) description from the note icon in each card's action row.
+  document.querySelectorAll("[data-desc-toggle]").forEach(function(b){
+    b.addEventListener("click",function(){
+      var card=b.closest(".lcard"); if(!card) return;
+      var desc=card.querySelector("[data-desc]"); if(!desc) return;
+      var show=desc.hasAttribute("hidden");
+      if(show){ desc.removeAttribute("hidden"); } else { desc.setAttribute("hidden",""); }
+      b.setAttribute("aria-expanded", show ? "true" : "false");
+      b.setAttribute("title", show ? "Hide description" : "Show description");
+      if(typeof layout==="function") layout();
+    });
+  });
 
   // Copy tracked links with the real origin.
   document.querySelectorAll(".copy").forEach(function(b){
