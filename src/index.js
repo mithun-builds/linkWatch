@@ -560,15 +560,27 @@ function renderCard(l, a, events, groups) {
     ${l.note ? `<div class="lcard-desc" data-desc hidden><span class="desc-l">Description</span>${esc(l.note)}</div>` : ""}
     <div class="lcard-rule"></div>
     <div class="lcard-mid">
-      <button class="copy" data-copy="${esc(linkPath)}" title="Copy tracked link">
+      <div class="linkchip">
         <span class="chip-l">Tracked link</span>
-        <span class="copy-val"><code>/l/${esc(l.slug)}</code><span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span></span>
-      </button>
+        <div class="chip-val">
+          <code>/l/${esc(l.slug)}</code>
+          <span class="chip-acts">
+            <button type="button" class="chipbtn" data-copy="${esc(linkPath)}" title="Copy tracked link"><span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span></button>
+            <a class="chipbtn" href="${esc(linkPath)}" target="_blank" rel="noreferrer noopener" title="Open tracked link">${ICON.external}</a>
+          </span>
+        </div>
+      </div>
       <span class="mid-arrow">${ICON.arrowRight}</span>
-      <a class="destlink" href="${dest}" target="_blank" rel="noreferrer noopener" title="${dest}">
+      <div class="linkchip">
         <span class="chip-l">Destination</span>
-        <span class="dest-val"><span class="dhost">${esc(hostOf(l.destination))}</span>${ICON.external}</span>
-      </a>
+        <div class="chip-val">
+          <span class="dhost" title="${dest}">${esc(hostOf(l.destination))}</span>
+          <span class="chip-acts">
+            <button type="button" class="chipbtn" data-copy="${dest}" title="Copy destination"><span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span></button>
+            <a class="chipbtn" href="${dest}" target="_blank" rel="noreferrer noopener" title="Open destination">${ICON.external}</a>
+          </span>
+        </div>
+      </div>
     </div>
     <div class="lcard-stats">
       <div class="stat"><div class="s-n ${human ? "hit" : "zero"}">${human}</div><div class="s-l">Opens</div></div>
@@ -916,21 +928,18 @@ function page(title, inner) {
   .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(88,129,87,.16)}
   .c-link .lbl{font-weight:600;font-size:14px}
   .c-link .note{font-size:11.5px;color:var(--muted);margin-top:7px}
-  .copy{display:flex;flex-direction:column;align-items:stretch;gap:4px;flex:1 1 0;min-width:0;text-align:left;background:var(--chip);border:1px solid var(--line);color:var(--muted);
-    border-radius:8px;padding:7px 11px;font-size:12px;cursor:pointer;transition:.14s;font-family:inherit}
-  .copy:hover{color:var(--accent);border-color:var(--line2)}
-  .copy svg{width:13px;height:13px}
-  .copy code{flex:1 1 auto;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-  .copy .ck{display:none;color:var(--ok)}
-  .copy.done{color:var(--ok);border-color:var(--ok)}
-  .copy.done .ci{display:none}.copy.done .ck{display:block}
+  .linkchip{display:flex;flex-direction:column;align-items:stretch;gap:4px;flex:1 1 0;min-width:0;background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:7px 11px;font-size:12px}
+  .chip-val{display:flex;align-items:center;gap:6px;min-width:0}
+  .chip-val code{flex:1 1 auto;font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .dhost{flex:1 1 auto;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .chip-acts{display:flex;align-items:center;gap:1px;flex:0 0 auto;margin-right:-4px}
+  .chipbtn{display:inline-flex;align-items:center;justify-content:center;width:23px;height:23px;border:none;background:transparent;color:var(--muted);cursor:pointer;border-radius:5px;padding:0;transition:.14s}
+  .chipbtn:hover{color:var(--accent);background:rgba(88,129,87,.12)}
+  .chipbtn svg{width:13px;height:13px}
+  .chipbtn .ck{display:none;color:var(--ok)}
+  .chipbtn.done{color:var(--ok)}
+  .chipbtn.done .ci{display:none}.chipbtn.done .ck{display:inline-flex}
   .c-dest{min-width:220px;max-width:310px}
-  .destlink{display:flex;flex-direction:column;align-items:stretch;gap:4px;flex:1 1 0;min-width:0;background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:7px 11px;color:var(--fg);font-size:12px}
-  .destlink:hover{color:var(--accent);border-color:var(--line2)}
-  .destlink svg{flex:0 0 auto;color:var(--muted)}
-  .dhost{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-  .destlink svg{width:13px;height:13px;color:var(--muted);flex:0 0 auto}
-  .destlink:hover{color:var(--accent);text-decoration:none}
   .editform{display:none;align-items:center;gap:6px}
   .editing .destview{display:none}
   .editing .editform{display:flex}
@@ -991,7 +1000,6 @@ function page(title, inner) {
   .lcard-chips{display:flex;flex-wrap:wrap}
   .lcard-mid{display:flex;align-items:center;gap:9px;min-width:0}
   .chip-l{font-size:9.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600;text-align:left}
-  .copy-val,.dest-val{display:flex;align-items:center;gap:6px;min-width:0}
   .mid-arrow{color:var(--muted);display:flex;flex:0 0 auto}
   .mid-arrow svg{width:15px;height:15px}
   .lcard-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;border-top:1px solid var(--line);padding-top:14px}
@@ -1091,10 +1099,12 @@ function page(title, inner) {
     });
   });
 
-  // Copy tracked links with the real origin.
-  document.querySelectorAll(".copy").forEach(function(b){
+  // Copy buttons: a leading "/" is a tracked-link path (prepend the real
+  // origin); anything else is already a full URL (e.g. a destination).
+  document.querySelectorAll("[data-copy]").forEach(function(b){
     b.addEventListener("click",function(){
-      var url=location.origin+b.getAttribute("data-copy");
+      var v=b.getAttribute("data-copy")||"";
+      var url=v.charAt(0)==="/"?location.origin+v:v;
       navigator.clipboard.writeText(url).then(function(){
         b.classList.add("done");
         setTimeout(function(){b.classList.remove("done")},1300);
