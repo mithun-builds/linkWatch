@@ -1051,8 +1051,8 @@ function page(title, inner) {
   .search svg{position:absolute;left:13px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--muted);pointer-events:none}
   .search .in{height:42px;padding:0 14px 0 38px;border-radius:11px}
   .filters{display:flex;align-items:center;gap:10px;flex:1 1 100%;justify-content:space-between;flex-wrap:wrap}
-  .segs{display:inline-flex;align-items:center;height:42px;box-sizing:border-box;background:var(--tile);border:1px solid var(--line);border-radius:8px;padding:4px;gap:3px}
-  .seg{border:none;background:transparent;color:var(--muted);font-family:inherit;font-size:12.5px;font-weight:500;padding:0 13px;height:100%;border-radius:6px;cursor:pointer;transition:.14s;white-space:nowrap;display:inline-flex;align-items:center}
+  .segs{display:inline-flex;align-items:center;height:42px;box-sizing:border-box;background:var(--tile);border:1px solid var(--line);border-radius:8px;padding:4px;gap:3px;flex:1 1 auto}
+  .seg{border:none;background:transparent;color:var(--muted);font-family:inherit;font-size:12.5px;font-weight:500;padding:0 13px;height:100%;border-radius:6px;cursor:pointer;transition:.14s;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;flex:1 1 0}
   .seg:hover{color:var(--fg)}
   .seg.on{background:#fff;color:var(--accent);box-shadow:var(--shadow-sm)}
   .selwrap{position:relative;display:inline-flex}
