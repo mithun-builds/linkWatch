@@ -489,7 +489,6 @@ async function dashboard(request, env, auth) {
   const total = links.length;
   const opened = links.filter((l) => (agg[l.slug]?.human || 0) > 0).length;
   const totalOpens = links.reduce((s, l) => s + (agg[l.slug]?.human || 0), 0);
-  const forwarded = links.filter((l) => (agg[l.slug]?.sources || 0) > 1).length;
 
   const body = page(
     "LinkWatch",
@@ -518,7 +517,6 @@ async function dashboard(request, env, auth) {
         ${tile(total, "Links", "", ICON.link)}
         ${tile(opened, "Opened", "", ICON.eye)}
         ${tile(totalOpens, "Total opens", totalOpens ? "good" : "", ICON.activity)}
-        ${tile(forwarded, "Forwarded", forwarded ? "warn" : "", ICON.send)}
       </section>
 
       <div class="modal" id="newModal" aria-hidden="true">
@@ -550,7 +548,6 @@ async function dashboard(request, env, auth) {
               <button class="seg on" data-f="all">All</button>
               <button class="seg" data-f="opened">Opened</button>
               <button class="seg" data-f="new">Not opened</button>
-              <button class="seg" data-f="fwd">Forwarded</button>
             </div>
           </div>
           <div class="cards" id="cards">${cards}</div>
@@ -562,7 +559,8 @@ async function dashboard(request, env, auth) {
           <p class="muted small">
             <b>Opens</b> count humans only — mail scanners and link unfurlers are filtered out,
             as are opens in the first ${SCANNER_WINDOW_MS / 1000}s after you mark a link <b>shared</b>.
-            Opens from more than one <b>source</b> or across several days usually mean the link was forwarded.
+            <b>Unique</b> counts the distinct sources that opened a link — if that's higher than the
+            number of people you sent the link to, it was likely forwarded.
           </p>
         </div>
       </footer>
@@ -604,7 +602,6 @@ async function aggregate(env) {
 function renderCard(l, a, events, groups, myHash) {
   const human = a.human || 0;
   const sources = a.sources || 0;
-  const forwarded = sources > 1;
   const linkPath = `/l/${l.slug}`;
   const dest = esc(l.destination || "");
   const activity = renderActivity(l, events || [], myHash);
@@ -617,7 +614,7 @@ function renderCard(l, a, events, groups, myHash) {
     (l.destination || "").toLowerCase()
   )}" data-slug="${esc((l.slug || "").toLowerCase())}" data-group="${esc(l.grp || "")}" data-opened="${
     human > 0 ? 1 : 0
-  }" data-forwarded="${forwarded ? 1 : 0}">
+  }">
     <div class="lcard-head">
       <div class="lcard-title"><span class="dot${human ? " on" : ""}"></span><span class="lbl">${esc(l.label) || "(no label)"}</span></div>
       <div class="lcard-act">
@@ -660,11 +657,10 @@ function renderCard(l, a, events, groups, myHash) {
     </div>
     <div class="lcard-stats">
       <div class="stat"><div class="s-n ${human ? "hit" : "zero"}">${human}</div><div class="s-l">Opens</div></div>
-      <div class="stat"><div class="s-n">${sources}</div><div class="s-l">Unique</div></div>
+      <div class="stat" title="Distinct sources that opened this link. More than the number of people you sent it to is a sign it was forwarded."><div class="s-n">${sources}</div><div class="s-l">Unique</div></div>
       <div class="stat"><div class="s-n sm rel"${a.last_human ? ` data-ts="${a.last_human}"` : ""}>${
     a.last_human ? fmtDateTime(a.last_human) : "—"
   }</div><div class="s-l">Last open</div></div>
-      <div class="stat"><div class="s-n sm">${forwarded ? "Yes" : "No"}</div><div class="s-l">Forwarded</div></div>
     </div>
     ${activity}
   </article>`;
@@ -725,14 +721,12 @@ function renderActivity(l, events, myHash) {
 function renderRow(l, a) {
   const human = a.human || 0;
   const sources = a.sources || 0;
-  const forwarded = sources > 1;
   const linkPath = `/l/${l.slug}`;
   const dest = esc(l.destination || "");
 
   const statusBits = [];
   if (l.grp) statusBits.push(`<span class="chip grp">${esc(l.grp)}</span>`);
   if (l.shared_at) statusBits.push(`<span class="chip">shared ${fmtDate(l.shared_at)}</span>`);
-  if (forwarded) statusBits.push(`<span class="chip warn">forwarded?</span>`);
 
   return `<tr>
     <td class="c-link">
@@ -970,7 +964,7 @@ function page(title, inner) {
   .icon-btn.danger:hover{color:#fff;background:var(--danger);border-color:var(--danger)}
 
   /* Stat tiles */
-  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}
+  .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:22px}
   .tile{display:flex;align-items:flex-start;gap:13px;background:#fff;border:1px solid var(--line);
     border-radius:var(--r-md);padding:17px 18px;box-shadow:var(--shadow);transition:.16s}
   .tile:hover{transform:translateY(-2px);box-shadow:var(--shadow-lg)}
@@ -1093,7 +1087,7 @@ function page(title, inner) {
   .chip-l{font-size:9.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600;text-align:left}
   .mid-arrow{color:var(--muted);display:flex;flex:0 0 auto}
   .mid-arrow svg{width:15px;height:15px}
-  .lcard-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;border-top:1px solid var(--line);padding-top:14px}
+  .lcard-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;border-top:1px solid var(--line);padding-top:14px}
   .stat .s-n{font-family:"Space Grotesk",-apple-system,sans-serif;font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .stat .s-n.hit{color:var(--ok)}.stat .s-n.zero{color:var(--line2)}
   .stat .s-n.sm{font-size:15px;font-weight:600}
@@ -1147,7 +1141,7 @@ function page(title, inner) {
   .login-card{width:100%;max-width:410px;padding:32px 30px;text-align:center}
   .login-card .brand{justify-content:center;flex-direction:column;gap:12px;margin-bottom:8px}
 
-  @media (max-width:720px){ .tiles{grid-template-columns:repeat(2,1fr)} .grid{grid-template-columns:1fr} }
+  @media (max-width:720px){ .grid{grid-template-columns:1fr} }
   @media (max-width:460px){ .hero{flex-direction:column;align-items:flex-start;gap:14px} .hero-actions{width:100%;grid-template-columns:1fr 1fr} }
 </style></head><body>${inner}
 <script>
@@ -1270,7 +1264,6 @@ function page(title, inner) {
         if(grp && c.getAttribute("data-group")!==grp) ok=false;
         if(status==="opened" && c.getAttribute("data-opened")!=="1") ok=false;
         if(status==="new" && c.getAttribute("data-opened")!=="0") ok=false;
-        if(status==="fwd" && c.getAttribute("data-forwarded")!=="1") ok=false;
         c.classList.toggle("hidden",!ok); if(ok) shown++;
       });
       var nr=document.getElementById("noresult"); if(nr) nr.style.display=shown?"none":"block";
