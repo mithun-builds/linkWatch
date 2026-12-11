@@ -540,17 +540,17 @@ async function dashboard(request, env, auth) {
       ${links.length === 0
         ? `<div class="card empty"><div class="empty-ic">${ICON.eye}</div><div class="empty-t">No links yet</div><div class="muted">Create your first tracked link to start tracking opens.</div><div style="margin-top:16px"><button type="button" class="btn primary" data-open-new>${ICON.plus}<span>New tracked link</span></button></div></div>`
         : `<div class="toolbar">
-            <div class="search">${ICON.search}<input class="in" id="q" placeholder="Search links…" autocomplete="off"></div>
-            <div class="filters">
-              <div class="segs" id="fstatus">
-                <button class="seg on" data-f="all">All</button>
-                <button class="seg" data-f="opened">Opened</button>
-                <button class="seg" data-f="new">Not opened</button>
-                <button class="seg" data-f="fwd">Forwarded</button>
-              </div>
+            <div class="topbar">
+              <div class="search">${ICON.search}<input class="in" id="q" placeholder="Search links…" autocomplete="off"></div>
               ${groups.length ? `<div class="selwrap"><select id="fgroup"><option value="">All groups</option>${groups
                 .map((g) => `<option value="${esc(g)}">${esc(g)}</option>`)
                 .join("")}</select></div>` : ""}
+            </div>
+            <div class="segs" id="fstatus">
+              <button class="seg on" data-f="all">All</button>
+              <button class="seg" data-f="opened">Opened</button>
+              <button class="seg" data-f="new">Not opened</button>
+              <button class="seg" data-f="fwd">Forwarded</button>
             </div>
           </div>
           <div class="cards" id="cards">${cards}</div>
@@ -1049,24 +1049,22 @@ function page(title, inner) {
   .chip.grp{color:var(--accent);background:var(--accent-soft)}
 
   /* Toolbar + filters */
-  .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:18px}
-  .search{position:relative;flex:1 1 300px;min-width:200px}
+  .toolbar{display:flex;flex-direction:column;gap:10px;margin-bottom:18px}
+  .topbar{display:flex;align-items:center;gap:10px}
+  .search{position:relative;flex:7 1 0;min-width:0}
   .search svg{position:absolute;left:13px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--muted);pointer-events:none}
   .search .in{height:42px;padding:0 14px 0 38px;border-radius:11px}
-  .filters{display:flex;align-items:center;gap:10px;flex:1 1 100%;justify-content:space-between;flex-wrap:wrap}
-  .segs{display:inline-flex;align-items:center;height:42px;box-sizing:border-box;background:var(--tile);border:1px solid var(--line);border-radius:8px;padding:4px;gap:3px;flex:1 1 auto}
+  .segs{display:flex;align-items:center;height:42px;box-sizing:border-box;background:var(--tile);border:1px solid var(--line);border-radius:8px;padding:4px;gap:3px}
   .seg{border:none;background:transparent;color:var(--muted);font-family:inherit;font-size:12.5px;font-weight:500;padding:0 13px;height:100%;border-radius:6px;cursor:pointer;transition:.14s;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;flex:1 1 0}
   .seg:hover{color:var(--fg)}
   .seg.on{background:#fff;color:var(--accent);box-shadow:var(--shadow-sm)}
-  .selwrap{position:relative;display:inline-flex}
-  .selwrap select{appearance:none;-webkit-appearance:none;height:42px;box-sizing:border-box;max-width:220px;background:#fff;border:1px solid var(--line);border-radius:11px;padding:0 34px 0 14px;font-family:inherit;font-size:12.5px;color:var(--fg);cursor:pointer;box-shadow:var(--shadow-sm);text-overflow:ellipsis}
+  .selwrap{position:relative;display:flex;flex:3 1 0;min-width:0}
+  .selwrap select{appearance:none;-webkit-appearance:none;width:100%;height:42px;box-sizing:border-box;background:#fff;border:1px solid var(--line);border-radius:11px;padding:0 34px 0 14px;font-family:inherit;font-size:12.5px;color:var(--fg);cursor:pointer;box-shadow:var(--shadow-sm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .selwrap::after{content:"";position:absolute;right:14px;top:50%;width:6px;height:6px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-75%) rotate(45deg);pointer-events:none}
-  @media (max-width:640px){
-    .filters{flex:1 1 100%}
-    .segs{flex:1 1 100%}
-    .seg{flex:1 1 0;justify-content:center;padding:0 6px}
-    .selwrap{flex:1 1 100%}
-    .selwrap select{width:100%;max-width:none}
+  @media (max-width:560px){
+    .search{flex:1 1 0}
+    .selwrap{flex:1 1 0}
+    .seg{padding:0 6px}
   }
 
   /* Link cards (masonry positioned by JS; block fallback without JS) */
