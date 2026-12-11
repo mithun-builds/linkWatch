@@ -560,9 +560,15 @@ function renderCard(l, a, events, groups) {
     ${l.note ? `<div class="lcard-desc" data-desc hidden><span class="desc-l">Description</span>${esc(l.note)}</div>` : ""}
     <div class="lcard-rule"></div>
     <div class="lcard-mid">
-      <button class="copy" data-copy="${esc(linkPath)}" title="Copy tracked link"><span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span><code>/l/${esc(l.slug)}</code></button>
+      <div class="midcol">
+        <span class="mid-l">Tracked link</span>
+        <button class="copy" data-copy="${esc(linkPath)}" title="Copy tracked link"><span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span><code>/l/${esc(l.slug)}</code></button>
+      </div>
       <span class="mid-arrow">${ICON.arrowRight}</span>
-      <a class="destlink" href="${dest}" target="_blank" rel="noreferrer noopener" title="${dest}"><span class="dhost">${esc(hostOf(l.destination))}</span>${ICON.external}</a>
+      <div class="midcol">
+        <span class="mid-l">Destination</span>
+        <a class="destlink" href="${dest}" target="_blank" rel="noreferrer noopener" title="${dest}"><span class="dhost">${esc(hostOf(l.destination))}</span>${ICON.external}</a>
+      </div>
     </div>
     <div class="lcard-stats">
       <div class="stat"><div class="s-n ${human ? "hit" : "zero"}">${human}</div><div class="s-l">Opens</div></div>
@@ -910,7 +916,7 @@ function page(title, inner) {
   .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(88,129,87,.16)}
   .c-link .lbl{font-weight:600;font-size:14px}
   .c-link .note{font-size:11.5px;color:var(--muted);margin-top:7px}
-  .copy{display:flex;flex:1 1 0;justify-content:flex-start;align-items:center;gap:6px;background:var(--chip);border:1px solid var(--line);color:var(--muted);
+  .copy{display:flex;width:100%;justify-content:flex-start;align-items:center;gap:6px;background:var(--chip);border:1px solid var(--line);color:var(--muted);
     border-radius:8px;padding:7px 11px;font-size:12px;cursor:pointer;transition:.14s;font-family:inherit;min-width:0}
   .copy:hover{color:var(--accent);border-color:var(--line2)}
   .copy svg{width:13px;height:13px}
@@ -919,7 +925,7 @@ function page(title, inner) {
   .copy.done{color:var(--ok);border-color:var(--ok)}
   .copy.done .ci{display:none}.copy.done .ck{display:block}
   .c-dest{min-width:220px;max-width:310px}
-  .destlink{display:flex;align-items:center;gap:6px;flex:1 1 0;min-width:0;background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:7px 11px;color:var(--fg);font-size:12px}
+  .destlink{display:flex;align-items:center;gap:6px;width:100%;min-width:0;background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:7px 11px;color:var(--fg);font-size:12px}
   .destlink:hover{color:var(--accent);border-color:var(--line2)}
   .destlink svg{flex:0 0 auto;color:var(--muted)}
   .dhost{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -983,8 +989,10 @@ function page(title, inner) {
   .grpsel:hover{border-color:var(--line2);color:var(--accent)}
   .grpsel:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
   .lcard-chips{display:flex;flex-wrap:wrap}
-  .lcard-mid{display:flex;align-items:center;gap:9px;min-width:0}
-  .mid-arrow{color:var(--muted);display:flex;flex:0 0 auto}
+  .lcard-mid{display:flex;align-items:flex-end;gap:9px;min-width:0}
+  .midcol{display:flex;flex-direction:column;gap:5px;flex:1 1 0;min-width:0}
+  .mid-l{font-size:9.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600}
+  .mid-arrow{color:var(--muted);display:flex;flex:0 0 auto;margin-bottom:9px}
   .mid-arrow svg{width:15px;height:15px}
   .lcard-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;border-top:1px solid var(--line);padding-top:14px}
   .stat .s-n{font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
