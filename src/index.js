@@ -974,7 +974,7 @@ function page(title, inner) {
   .c-link .note{font-size:11.5px;color:var(--muted);margin-top:7px}
   .linkchip{display:flex;flex-direction:column;align-items:stretch;gap:4px;flex:1 1 0;min-width:0;background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:7px 11px;font-size:12px}
   .chip-val{display:flex;align-items:center;gap:6px;min-width:0}
-  .chip-val code{flex:1 1 auto;font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .chip-val code{flex:1 1 auto;font-size:11.5px;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .dhost{flex:1 1 auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .chip-acts{display:flex;align-items:center;gap:1px;flex:0 0 auto;margin-right:-4px}
   .chipbtn{display:inline-flex;align-items:center;justify-content:center;width:23px;height:23px;border:none;background:transparent;color:var(--muted);cursor:pointer;border-radius:5px;padding:0;transition:.14s}
