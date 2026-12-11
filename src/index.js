@@ -483,13 +483,13 @@ async function dashboard(request, env, auth) {
         </div>
         <div class="hero-actions">
           <button type="button" class="btn primary" data-open-new>${ICON.plus}<span>New link</span></button>
+          <a class="btn ghost sm" href="/export.csv" title="Export opens as CSV">${ICON.download}<span>Export CSV</span></a>
           ${myExcluded
-            ? `<form method="POST" action="/admin/exclude/${myHash}/delete"><button class="btn sm excluded" title="Count your opens again">${ICON.check}<span>You're excluded</span></button></form>`
-            : `<form method="POST" action="/admin/exclude"><button class="btn sm" title="Stop counting opens from your current IP, going forward (reversible)">${ICON.shield}<span>Exclude my IP</span></button></form>`}
+            ? `<form method="POST" action="/admin/exclude/${myHash}/delete"><button class="btn sm excluded" title="Count your own opens again"><span>Excluded</span></button></form>`
+            : `<form method="POST" action="/admin/exclude"><button class="btn sm" title="Stop counting your own opens, going forward (reversible)"><span>Exclude my views</span></button></form>`}
           ${myHash
-            ? `<form method="POST" action="/admin/clear-views" onsubmit="return confirm('Delete all opens recorded from your current device? This cannot be undone.')"><button class="btn ghost sm" title="Permanently delete past opens recorded from your current IP">${ICON.trash}<span>Clear my views</span></button></form>`
+            ? `<form method="POST" action="/admin/clear-views" onsubmit="return confirm('Delete all opens recorded from your current device? This cannot be undone.')"><button class="btn ghost sm" title="Permanently delete past opens recorded from your current IP"><span>Clear my views</span></button></form>`
             : ""}
-          <a class="btn ghost sm" href="/export.csv">${ICON.download}<span>Export CSV</span></a>
         </div>
       </header>
 
@@ -858,7 +858,7 @@ function page(title, inner) {
 <title>${esc(title)}</title>
 <link rel="icon" href="${FAVICON}">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
   /* Single light theme — sage/fern palette (DAD7CD · A3B18A · 588157) on white. */
   :root{
@@ -870,7 +870,7 @@ function page(title, inner) {
     --shadow-lg:0 2px 4px rgba(52,78,65,.05),0 18px 40px rgba(52,78,65,.12);
     --accent-soft:#eef3e9; --accent-ring:rgba(88,129,87,.18);
     --hero:linear-gradient(120deg,#f1f6ec,#ffffff 62%);
-    --r-lg:18px; --r-md:14px; --r-sm:10px;
+    --r-lg:11px; --r-md:9px; --r-sm:7px;
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--fg);
@@ -890,15 +890,18 @@ function page(title, inner) {
     padding:22px 24px;border-radius:var(--r-lg);background:linear-gradient(135deg,#588157,#36513c);
     border:1px solid transparent;box-shadow:var(--shadow-lg);color:#fff;margin-bottom:22px}
   .brand{display:flex;align-items:center;gap:14px}
-  .logo-chip{width:52px;height:52px;border-radius:15px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
+  .logo-chip{width:52px;height:52px;border-radius:11px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
     background:var(--accent-soft);border:1px solid var(--line);box-shadow:inset 0 1px 0 #fff,0 0 0 4px var(--accent-ring)}
-  .logo-chip.sm{width:46px;height:46px;border-radius:13px}
+  .logo-chip.sm{width:46px;height:46px;border-radius:10px}
   .logo{width:30px;height:30px;flex:0 0 auto;color:var(--logo-mark)}
   .logo svg{width:100%;height:100%}
   .logo-chip.sm .logo{width:27px;height:27px}
   .wm{font-family:"Space Grotesk",-apple-system,sans-serif;font-size:22px;font-weight:700;letter-spacing:-.025em;line-height:1.1}
   .tag{font-size:12.5px;color:var(--muted);margin-top:3px;letter-spacing:.01em}
-  .hero-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+  .hero-actions{display:grid;grid-template-columns:repeat(2,132px);gap:8px;align-content:center}
+  .hero-actions form{display:contents}
+  .hero-actions .btn{width:100%;min-height:38px;justify-content:center;padding:8px 12px;font-size:12.5px;gap:6px}
+  .hero-actions .btn svg{width:14px;height:14px}
   .hero .wm{color:#fff}
   .hero .tag{color:rgba(255,255,255,.82)}
   .hero .logo-chip{background:#fff;border-color:rgba(255,255,255,.5);box-shadow:0 2px 8px rgba(0,0,0,.16)}
@@ -928,12 +931,12 @@ function page(title, inner) {
   .btn.ghost{background:transparent;box-shadow:none}
   .btn.sm{padding:7px 12px;font-size:12.5px}
   .btn.block{width:100%;justify-content:center}
-  .icon-btn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;
+  .icon-btn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:7px;
     background:#fff;border:1px solid var(--line);color:var(--muted);cursor:pointer;transition:.16s;padding:0;box-shadow:var(--shadow-sm)}
   .icon-btn svg{width:16px;height:16px}
   .icon-btn:hover{color:var(--accent);border-color:var(--line2);transform:translateY(-1px)}
   .icon-btn.ghost{background:transparent;box-shadow:none}
-  .icon-btn.sm{width:29px;height:29px;border-radius:8px}
+  .icon-btn.sm{width:29px;height:29px;border-radius:6px}
   .icon-btn.on{color:#fff;background:linear-gradient(135deg,var(--accent-bg),var(--accent-bg2));border-color:transparent}
   .icon-btn.on:hover{color:#fff;filter:brightness(1.05)}
   .icon-btn.danger:hover{color:#fff;background:var(--danger);border-color:var(--danger)}
@@ -943,7 +946,7 @@ function page(title, inner) {
   .tile{display:flex;align-items:flex-start;gap:13px;background:#fff;border:1px solid var(--line);
     border-radius:var(--r-md);padding:17px 18px;box-shadow:var(--shadow);transition:.16s}
   .tile:hover{transform:translateY(-2px);box-shadow:var(--shadow-lg)}
-  .tile-ic{width:38px;height:38px;flex:0 0 auto;border-radius:11px;display:flex;align-items:center;justify-content:center;
+  .tile-ic{width:38px;height:38px;flex:0 0 auto;border-radius:8px;display:flex;align-items:center;justify-content:center;
     background:var(--accent-soft);color:var(--accent)}
   .tile-ic svg{width:18px;height:18px}
   .tile-n{font-family:"Space Grotesk",-apple-system,sans-serif;font-size:30px;font-weight:700;letter-spacing:-.035em;line-height:1}
@@ -990,7 +993,7 @@ function page(title, inner) {
   .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(88,129,87,.16)}
   .c-link .lbl{font-weight:600;font-size:14px}
   .c-link .note{font-size:11.5px;color:var(--muted);margin-top:7px}
-  .linkchip{display:flex;flex-direction:column;align-items:stretch;gap:4px;flex:1 1 0;min-width:0;background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:7px 11px;font-size:12px}
+  .linkchip{display:flex;flex-direction:column;align-items:stretch;gap:4px;flex:1 1 0;min-width:0;background:var(--chip);border:1px solid var(--line);border-radius:6px;padding:7px 11px;font-size:12px}
   .chip-val{display:flex;align-items:center;gap:6px;min-width:0}
   .chip-val code{flex:1 1 auto;font-size:11.5px;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .dhost{flex:1 1 auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -1023,8 +1026,8 @@ function page(title, inner) {
   .search svg{position:absolute;left:13px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--muted);pointer-events:none}
   .search .in{height:42px;padding:0 14px 0 38px;border-radius:11px}
   .filters{display:flex;align-items:center;gap:10px;flex:0 1 auto;flex-wrap:wrap}
-  .segs{display:inline-flex;align-items:center;height:42px;box-sizing:border-box;background:var(--tile);border:1px solid var(--line);border-radius:11px;padding:4px;gap:3px}
-  .seg{border:none;background:transparent;color:var(--muted);font-family:inherit;font-size:12.5px;font-weight:500;padding:0 13px;height:100%;border-radius:8px;cursor:pointer;transition:.14s;white-space:nowrap;display:inline-flex;align-items:center}
+  .segs{display:inline-flex;align-items:center;height:42px;box-sizing:border-box;background:var(--tile);border:1px solid var(--line);border-radius:8px;padding:4px;gap:3px}
+  .seg{border:none;background:transparent;color:var(--muted);font-family:inherit;font-size:12.5px;font-weight:500;padding:0 13px;height:100%;border-radius:6px;cursor:pointer;transition:.14s;white-space:nowrap;display:inline-flex;align-items:center}
   .seg:hover{color:var(--fg)}
   .seg.on{background:#fff;color:var(--accent);box-shadow:var(--shadow-sm)}
   .selwrap{position:relative;display:inline-flex}
@@ -1045,7 +1048,7 @@ function page(title, inner) {
   .lcard:hover{box-shadow:var(--shadow-lg);transform:translateY(-2px)}
   .lcard.hidden{display:none}
   .lcard-head{display:flex;flex-direction:column;gap:11px}
-  .lcard-title{display:block;overflow-wrap:anywhere}
+  .lcard-title{display:block;overflow-wrap:anywhere;font-family:"Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:-.01em}
   .lcard-title .dot{display:inline-block;vertical-align:middle;margin:0 9px 2px 0}
   .lcard .lbl{font-weight:600;font-size:15px;line-height:1.35}
   .lcard-desc{font-size:12.5px;color:#555b61;line-height:1.5;overflow-wrap:anywhere;background:#f1f2f4;border:1px solid #e6e8eb;border-radius:8px;padding:9px 12px}
@@ -1118,7 +1121,8 @@ function page(title, inner) {
   .login-card{width:100%;max-width:410px;padding:32px 30px;text-align:center}
   .login-card .brand{justify-content:center;flex-direction:column;gap:12px;margin-bottom:8px}
 
-  @media (max-width:720px){ .tiles{grid-template-columns:repeat(2,1fr)} .grid{grid-template-columns:1fr} .hero{flex-direction:column;align-items:flex-start;gap:14px} }
+  @media (max-width:720px){ .tiles{grid-template-columns:repeat(2,1fr)} .grid{grid-template-columns:1fr} }
+  @media (max-width:460px){ .hero{flex-direction:column;align-items:flex-start;gap:14px} .hero-actions{width:100%} }
 </style></head><body>${inner}
 <script>
 (function(){
