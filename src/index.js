@@ -317,6 +317,16 @@ async function updateLink(request, env, auth, slug) {
   await env.DB.prepare("UPDATE links SET label = ?, destination = ?, grp = ?, note = ? WHERE slug = ?")
     .bind(label, destination, grp, note, slug)
     .run();
+  // Optional rename: if a new link name is given and differs, move the slug
+  // (and its open history) to the new name, kept unique.
+  let newSlug = (form.get("slug") || "").toString().trim();
+  newSlug = newSlug ? slugify(newSlug) : "";
+  if (newSlug && newSlug !== slug) {
+    const taken = await env.DB.prepare("SELECT 1 FROM links WHERE slug = ?").bind(newSlug).first();
+    if (taken) newSlug = `${newSlug}-${randomSlug(3)}`;
+    await env.DB.prepare("UPDATE links SET slug = ? WHERE slug = ?").bind(newSlug, slug).run();
+    await env.DB.prepare("UPDATE events SET slug = ? WHERE slug = ?").bind(newSlug, slug).run();
+  }
   return withAuthCookie(redirectTo("/dashboard"), auth);
 }
 
@@ -449,16 +459,12 @@ async function dashboard(request, env, auth) {
         <div class="modal-card" role="dialog" aria-modal="true" aria-label="New tracked link">
           <div class="modal-head"><h2 id="modalTitle">New tracked link</h2><button type="button" class="icon-btn" data-close aria-label="Close">${ICON.close}</button></div>
           <form method="POST" action="/admin/links" class="grid" id="newForm">
-            <label class="f-wide">Label <span class="hint">what or who it's for</span><input class="in" name="label" placeholder="Acme — pitch deck" required></label>
-            <label class="f-wide">Destination URL <span class="hint">where the link redirects</span><input class="in" name="destination" type="url" placeholder="https://..." required></label>
-            <details class="moreopts">
-              <summary>Optional: group, description</summary>
-              <div class="grid">
-                <label class="f-wide">Group <input class="in" name="group" list="lw-groups" autocomplete="off" placeholder="Q4 outreach"></label>
-                ${groups.length ? `<datalist id="lw-groups">${groups.map((g) => `<option value="${esc(g)}"></option>`).join("")}</datalist>` : ""}
-                <label class="f-wide">Description <span class="hint">a note to yourself — who it's for, when you sent it</span><textarea class="in" name="note" rows="2" placeholder="e.g. application to Smallest; sent 12 Dec"></textarea></label>
-              </div>
-            </details>
+            <label class="f-wide"><span class="fhead">Label <span class="req">required</span></span><span class="hint">what or who it's for</span><input class="in" name="label" placeholder="Acme — pitch deck" required></label>
+            <label class="f-wide"><span class="fhead">Destination URL <span class="req">required</span></span><span class="hint">where the link redirects</span><input class="in" name="destination" type="url" placeholder="https://..." required></label>
+            <label class="f-wide" id="slugField"><span class="fhead">Link name <span class="opt">optional</span></span><span class="hint">the <code>/l/…</code> part — leave blank to auto-generate</span><input class="in" name="slug" autocomplete="off" placeholder="acme-pitch-deck"></label>
+            <label class="f-wide"><span class="fhead">Group <span class="opt">optional</span></span><input class="in" name="group" list="lw-groups" autocomplete="off" placeholder="Q4 outreach"></label>
+            ${groups.length ? `<datalist id="lw-groups">${groups.map((g) => `<option value="${esc(g)}"></option>`).join("")}</datalist>` : ""}
+            <label class="f-wide"><span class="fhead">Description <span class="opt">optional</span></span><span class="hint">a note to yourself — who it's for, when you sent it</span><textarea class="in" name="note" rows="2" placeholder="e.g. application to Smallest; sent 12 Dec"></textarea></label>
             <div class="f-actions"><button class="btn primary" type="submit">${ICON.plus}<span id="modalSubmit">Create link</span></button></div>
           </form>
         </div>
@@ -906,6 +912,10 @@ function page(title, inner) {
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
   .grid label{display:flex;flex-direction:column;gap:7px;font-size:11.5px;font-weight:600;color:var(--fg);text-transform:uppercase;letter-spacing:.04em}
   .grid .f-wide{grid-column:1/-1}
+  .grid .fhead{display:flex;align-items:center;gap:8px}
+  .req,.opt{font-size:9px;font-weight:700;letter-spacing:.05em;padding:2px 7px;border-radius:999px;text-transform:uppercase;line-height:1}
+  .req{color:var(--accent);background:var(--accent-soft)}
+  .opt{color:var(--muted);background:var(--chip)}
   .grid .hint{font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted);font-size:11.5px}
   .f-actions{grid-column:1/-1;margin-top:2px}
   .in{background:#fff;border:1px solid var(--line);border-radius:var(--r-sm);color:var(--fg);padding:11px 13px;font-size:14px;width:100%;font-family:inherit;transition:.14s}
@@ -1067,6 +1077,7 @@ function page(title, inner) {
   function closeNew(){ if(!newModal) return; newModal.classList.remove("open"); newModal.setAttribute("aria-hidden","true"); document.body.classList.remove("modal-open"); }
   function openNew(){
     if(newForm){ newForm.action="/admin/links"; newForm.reset(); var mo=newForm.querySelector(".moreopts"); if(mo) mo.open=false; }
+    var sf=document.getElementById("slugField"); if(sf){ sf.style.display=""; var sh=sf.querySelector(".hint"); if(sh) sh.innerHTML='the <code>/l/…</code> part — leave blank to auto-generate'; }
     setText("modalTitle","New tracked link"); setText("modalSubmit","Create link"); showModal();
   }
   function openEdit(b){
@@ -1077,8 +1088,9 @@ function page(title, inner) {
       newForm.querySelector("[name=destination]").value=b.getAttribute("data-dest")||"";
       newForm.querySelector("[name=group]").value=g;
       newForm.querySelector("[name=note]").value=n;
-      var mo=newForm.querySelector(".moreopts"); if(mo) mo.open=!!(g||n);
+      var mo=newForm.querySelector(".moreopts"); if(mo) mo.open=true;
     }
+    var sf=document.getElementById("slugField"); if(sf){ var si=sf.querySelector("[name=slug]"); if(si) si.value=b.getAttribute("data-slug")||""; sf.style.display=""; var sh=sf.querySelector(".hint"); if(sh) sh.innerHTML='the <code>/l/…</code> part — changing it breaks links you already shared'; }
     setText("modalTitle","Edit link"); setText("modalSubmit","Save changes"); showModal();
   }
   document.querySelectorAll("[data-open-new]").forEach(function(b){ b.addEventListener("click",openNew); });
