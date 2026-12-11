@@ -420,8 +420,10 @@ async function eventsBySlug(env) {
   const rows =
     (
       await env.DB.prepare(
-        `SELECT e.slug, e.ts, e.ip_hash, e.ua, e.country, e.is_bot, e.referer, e.city, r.shared_at
+        `SELECT e.slug, e.ts, e.ip_hash, e.ua, e.country, e.is_bot, e.referer, e.city, r.shared_at,
+           (CASE WHEN x.ip_hash IS NOT NULL THEN 1 ELSE 0 END) AS excluded
          FROM events e JOIN links r ON r.slug = e.slug
+         LEFT JOIN excludes x ON x.ip_hash = e.ip_hash
          ORDER BY e.ts ASC`
       ).all()
     ).results || [];
@@ -559,16 +561,18 @@ async function dashboard(request, env, auth) {
 async function aggregate(env) {
   const scannerClause =
     "(r.shared_at IS NOT NULL AND e.ts >= r.shared_at AND e.ts < r.shared_at + " + SCANNER_WINDOW_MS + ")";
-  const humanClause = "e.is_bot = 0 AND NOT " + scannerClause;
+  // Opens from an excluded IP (your own devices) never count, past ones included.
+  const excludedClause = "EXISTS (SELECT 1 FROM excludes x WHERE x.ip_hash = e.ip_hash)";
+  const humanClause = "e.is_bot = 0 AND NOT " + scannerClause + " AND NOT " + excludedClause;
   const aggRows =
     (
       await env.DB.prepare(
         `SELECT e.slug AS slug,
            SUM(CASE WHEN ${humanClause} THEN 1 ELSE 0 END) AS human,
-           SUM(CASE WHEN e.is_bot = 1 OR ${scannerClause} THEN 1 ELSE 0 END) AS filtered,
+           SUM(CASE WHEN e.is_bot = 1 OR ${scannerClause} OR ${excludedClause} THEN 1 ELSE 0 END) AS filtered,
            MAX(CASE WHEN ${humanClause} THEN e.ts ELSE NULL END) AS last_human,
-           COUNT(DISTINCT CASE WHEN e.is_bot = 0 THEN e.ip_hash ELSE NULL END) AS sources,
-           COUNT(DISTINCT CASE WHEN e.is_bot = 0 THEN date(e.ts/1000,'unixepoch') ELSE NULL END) AS days
+           COUNT(DISTINCT CASE WHEN e.is_bot = 0 AND NOT ${excludedClause} THEN e.ip_hash ELSE NULL END) AS sources,
+           COUNT(DISTINCT CASE WHEN e.is_bot = 0 AND NOT ${excludedClause} THEN date(e.ts/1000,'unixepoch') ELSE NULL END) AS days
          FROM events e JOIN links r ON r.slug = e.slug
          GROUP BY e.slug`
       ).all()
@@ -654,7 +658,7 @@ function renderActivity(l, events, myHash) {
   let n = 0;
   for (const e of events) {
     // Your own opens show as "You", so they don't consume a viewer number.
-    if (e.ip_hash && !e.is_bot && e.ip_hash !== myHash && !(e.ip_hash in viewerNo)) viewerNo[e.ip_hash] = ++n;
+    if (e.ip_hash && !e.is_bot && !e.excluded && e.ip_hash !== myHash && !(e.ip_hash in viewerNo)) viewerNo[e.ip_hash] = ++n;
   }
   const SHOWN = 3; // cap the visible rows; the rest fold behind "Show more"
   let real = 0,
@@ -664,22 +668,26 @@ function renderActivity(l, events, myHash) {
     .map((e, i) => {
       const inWindow =
         l.shared_at && e.ts >= l.shared_at && e.ts < l.shared_at + SCANNER_WINDOW_MS;
-      const isFiltered = e.is_bot || inWindow;
+      const isExcluded = !!e.excluded;
+      const isFiltered = e.is_bot || inWindow || isExcluded;
       if (isFiltered) filtered++;
       else real++;
+      const mine = isExcluded || (e.ip_hash && e.ip_hash === myHash);
       const who = e.is_bot
         ? botName(e.ua)
         : inWindow
         ? "Scanner window"
-        : e.ip_hash && e.ip_hash === myHash
+        : mine
         ? "You"
         : `Viewer ${viewerNo[e.ip_hash] || "?"}`;
       const place = [e.city, e.country].filter(Boolean).join(" · ");
       const meta = e.is_bot
         ? "filtered · not counted"
+        : isExcluded
+        ? [parseUA(e.ua), place, "excluded · not counted"].filter(Boolean).join(" · ")
         : [parseUA(e.ua), place].filter(Boolean).join(" · ");
       const src = e.is_bot ? "" : sourceOf(e.referer);
-      const extras = e.is_bot ? "" : (src ? "via " + src : "");
+      const extras = e.is_bot || isExcluded ? "" : (src ? "via " + src : "");
       return `<li class="ev${isFiltered ? " filtered" : ""}${i >= SHOWN ? " ev-extra" : ""}"><span class="ev-dot"></span>
         <div class="ev-main"><span class="ev-who">${esc(who)}</span><span class="ev-meta">${esc(meta)}</span>${extras ? `<span class="ev-meta2">${esc(extras)}</span>` : ""}</div>
         <span class="ev-time rel" data-ts="${e.ts}">${fmtDateTime(e.ts)}</span></li>`;
@@ -1122,7 +1130,7 @@ function page(title, inner) {
   .login-card .brand{justify-content:center;flex-direction:column;gap:12px;margin-bottom:8px}
 
   @media (max-width:720px){ .tiles{grid-template-columns:repeat(2,1fr)} .grid{grid-template-columns:1fr} }
-  @media (max-width:460px){ .hero{flex-direction:column;align-items:flex-start;gap:14px} .hero-actions{width:100%} }
+  @media (max-width:460px){ .hero{flex-direction:column;align-items:flex-start;gap:14px} .hero-actions{width:100%;grid-template-columns:1fr 1fr} }
 </style></head><body>${inner}
 <script>
 (function(){
