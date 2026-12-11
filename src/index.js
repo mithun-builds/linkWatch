@@ -72,6 +72,9 @@ export default {
         if ((m = path.match(/^\/admin\/exclude\/([a-f0-9]+)\/delete$/)) && request.method === "POST") {
           return await removeExclude(env, auth, m[1]);
         }
+        if (path === "/admin/clear-views" && request.method === "POST") {
+          return await clearViews(request, env, auth);
+        }
         return withAuthCookie(new Response("Not found", { status: 404 }), auth);
       }
 
@@ -345,8 +348,8 @@ async function updateLink(request, env, auth, slug) {
   return withAuthCookie(redirectTo("/dashboard"), auth);
 }
 
-// Exclude the current viewer's IP from all open counts, and purge its past
-// opens so your own test clicks disappear retroactively.
+// Stop counting the current viewer's future opens. Reversible and
+// non-destructive — past opens stay until you "Clear my views".
 async function addExclude(request, env, auth) {
   const ipHash = await hashIp(request, env);
   if (ipHash) {
@@ -354,13 +357,22 @@ async function addExclude(request, env, auth) {
     await env.DB.prepare("INSERT OR IGNORE INTO excludes (ip_hash, note, created_at) VALUES (?,?,?)")
       .bind(ipHash, ua, Date.now())
       .run();
-    await env.DB.prepare("DELETE FROM events WHERE ip_hash = ?").bind(ipHash).run();
   }
   return withAuthCookie(redirectTo("/dashboard"), auth);
 }
 
 async function removeExclude(env, auth, ipHash) {
   await env.DB.prepare("DELETE FROM excludes WHERE ip_hash = ?").bind(ipHash).run();
+  return withAuthCookie(redirectTo("/dashboard"), auth);
+}
+
+// Permanently remove past opens recorded from the current viewer's IP —
+// the explicit, destructive counterpart to the exclude toggle.
+async function clearViews(request, env, auth) {
+  const ipHash = await hashIp(request, env);
+  if (ipHash) {
+    await env.DB.prepare("DELETE FROM events WHERE ip_hash = ?").bind(ipHash).run();
+  }
   return withAuthCookie(redirectTo("/dashboard"), auth);
 }
 
@@ -452,7 +464,7 @@ async function dashboard(request, env, auth) {
     : false;
 
   const groups = [...new Set(links.map((l) => l.grp).filter(Boolean))].sort();
-  const cards = links.map((l) => renderCard(l, agg[l.slug] || {}, evs[l.slug] || [], groups)).join("");
+  const cards = links.map((l) => renderCard(l, agg[l.slug] || {}, evs[l.slug] || [], groups, myHash)).join("");
   const total = links.length;
   const opened = links.filter((l) => (agg[l.slug]?.human || 0) > 0).length;
   const totalOpens = links.reduce((s, l) => s + (agg[l.slug]?.human || 0), 0);
@@ -472,8 +484,11 @@ async function dashboard(request, env, auth) {
         <div class="hero-actions">
           <button type="button" class="btn primary" data-open-new>${ICON.plus}<span>New link</span></button>
           ${myExcluded
-            ? `<form method="POST" action="/admin/exclude/${myHash}/delete"><button class="btn sm excluded" title="Stop excluding your IP — your opens will count again">${ICON.check}<span>You're excluded</span></button></form>`
-            : `<form method="POST" action="/admin/exclude"><button class="btn sm" title="Stop counting opens from your current IP (and remove past ones)">${ICON.shield}<span>Exclude my IP</span></button></form>`}
+            ? `<form method="POST" action="/admin/exclude/${myHash}/delete"><button class="btn sm excluded" title="Count your opens again">${ICON.check}<span>You're excluded</span></button></form>`
+            : `<form method="POST" action="/admin/exclude"><button class="btn sm" title="Stop counting opens from your current IP, going forward (reversible)">${ICON.shield}<span>Exclude my IP</span></button></form>`}
+          ${myHash
+            ? `<form method="POST" action="/admin/clear-views" onsubmit="return confirm('Delete all opens recorded from your current device? This cannot be undone.')"><button class="btn ghost sm" title="Permanently delete past opens recorded from your current IP">${ICON.trash}<span>Clear my views</span></button></form>`
+            : ""}
           <a class="btn ghost sm" href="/export.csv">${ICON.download}<span>Export CSV</span></a>
         </div>
       </header>
@@ -563,13 +578,13 @@ async function aggregate(env) {
   return agg;
 }
 
-function renderCard(l, a, events, groups) {
+function renderCard(l, a, events, groups, myHash) {
   const human = a.human || 0;
   const sources = a.sources || 0;
   const forwarded = sources > 1;
   const linkPath = `/l/${l.slug}`;
   const dest = esc(l.destination || "");
-  const activity = renderActivity(l, events || []);
+  const activity = renderActivity(l, events || [], myHash);
   const grpOptions =
     `<option value=""${l.grp ? "" : " selected"}>No group</option>` +
     (groups || [])
@@ -633,12 +648,13 @@ function renderCard(l, a, events, groups) {
 
 // Inline per-link activity: one row per open, newest first. Distinct viewers get
 // a stable "Viewer N" label; scanners and first-minute noise are shown muted.
-function renderActivity(l, events) {
+function renderActivity(l, events, myHash) {
   if (!events.length) return `<div class="act-empty">No opens recorded yet.</div>`;
   const viewerNo = {};
   let n = 0;
   for (const e of events) {
-    if (e.ip_hash && !e.is_bot && !(e.ip_hash in viewerNo)) viewerNo[e.ip_hash] = ++n;
+    // Your own opens show as "You", so they don't consume a viewer number.
+    if (e.ip_hash && !e.is_bot && e.ip_hash !== myHash && !(e.ip_hash in viewerNo)) viewerNo[e.ip_hash] = ++n;
   }
   const SHOWN = 3; // cap the visible rows; the rest fold behind "Show more"
   let real = 0,
@@ -655,6 +671,8 @@ function renderActivity(l, events) {
         ? botName(e.ua)
         : inWindow
         ? "Scanner window"
+        : e.ip_hash && e.ip_hash === myHash
+        ? "You"
         : `Viewer ${viewerNo[e.ip_hash] || "?"}`;
       const place = [e.city, e.country].filter(Boolean).join(" · ");
       const meta = e.is_bot
