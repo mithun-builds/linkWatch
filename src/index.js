@@ -54,7 +54,7 @@ export default {
         if (path === "/admin/links" && request.method === "POST") {
           return await addLink(request, env, auth);
         }
-        if ((m = path.match(/^\/admin\/links\/([A-Za-z0-9_-]+)\/(shared|unshared|delete)$/)) && request.method === "POST") {
+        if ((m = path.match(/^\/admin\/links\/([A-Za-z0-9_-]+)\/(shared|unshared|delete|duplicate)$/)) && request.method === "POST") {
           return await linkAction(env, auth, m[1], m[2]);
         }
         if ((m = path.match(/^\/admin\/links\/([A-Za-z0-9_-]+)\/update$/)) && request.method === "POST") {
@@ -305,6 +305,21 @@ async function linkAction(env, auth, slug, action) {
   } else if (action === "delete") {
     await env.DB.prepare("DELETE FROM events WHERE slug = ?").bind(slug).run();
     await env.DB.prepare("DELETE FROM links WHERE slug = ?").bind(slug).run();
+  } else if (action === "duplicate") {
+    // Copy label/destination/group/note to a fresh link with a new slug and no opens.
+    const src = await env.DB.prepare(
+      "SELECT label, destination, grp, note FROM links WHERE slug = ?"
+    ).bind(slug).first();
+    if (src) {
+      let newSlug = `${slug}-copy`;
+      if (await env.DB.prepare("SELECT 1 FROM links WHERE slug = ?").bind(newSlug).first()) {
+        newSlug = `${newSlug}-${randomSlug(3)}`;
+      }
+      const newLabel = src.label ? `${src.label} (copy)` : "";
+      await env.DB.prepare(
+        "INSERT INTO links (slug, label, destination, grp, created_at, note) VALUES (?,?,?,?,?,?)"
+      ).bind(newSlug, newLabel, src.destination, src.grp, Date.now(), src.note).run();
+    }
   }
   return withAuthCookie(redirectTo("/dashboard"), auth);
 }
@@ -609,6 +624,7 @@ function renderCard(l, a, events, groups, myHash) {
     l.shared_at ? "Shared — click to unmark" : "Mark shared — starts the 60s scanner filter"
   }">${ICON.send}</button></form>
           <button type="button" class="icon-btn" data-edit-link data-slug="${esc(l.slug)}" data-label="${esc(l.label || "")}" data-dest="${esc(l.destination || "")}" data-group="${esc(l.grp || "")}" data-note="${esc(l.note || "")}" title="Edit details">${ICON.edit}</button>
+          <form method="POST" action="/admin/links/${l.slug}/duplicate"><button class="icon-btn" title="Duplicate this link">${ICON.copy}</button></form>
           <form method="POST" action="/admin/links/${l.slug}/delete" onsubmit="return confirm('Delete &quot;${esc(l.label)}&quot; and its open history?')"><button class="icon-btn danger" title="Delete">${ICON.trash}</button></form>
         </div>
       </div>
@@ -1033,7 +1049,7 @@ function page(title, inner) {
   .search{position:relative;flex:1 1 300px;min-width:200px}
   .search svg{position:absolute;left:13px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--muted);pointer-events:none}
   .search .in{height:42px;padding:0 14px 0 38px;border-radius:11px}
-  .filters{display:flex;align-items:center;gap:10px;flex:0 1 auto;flex-wrap:wrap}
+  .filters{display:flex;align-items:center;gap:10px;flex:1 1 100%;justify-content:space-between;flex-wrap:wrap}
   .segs{display:inline-flex;align-items:center;height:42px;box-sizing:border-box;background:var(--tile);border:1px solid var(--line);border-radius:8px;padding:4px;gap:3px}
   .seg{border:none;background:transparent;color:var(--muted);font-family:inherit;font-size:12.5px;font-weight:500;padding:0 13px;height:100%;border-radius:6px;cursor:pointer;transition:.14s;white-space:nowrap;display:inline-flex;align-items:center}
   .seg:hover{color:var(--fg)}
