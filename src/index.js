@@ -306,20 +306,23 @@ async function linkAction(env, auth, slug, action) {
     await env.DB.prepare("DELETE FROM events WHERE slug = ?").bind(slug).run();
     await env.DB.prepare("DELETE FROM links WHERE slug = ?").bind(slug).run();
   } else if (action === "duplicate") {
-    // Exact clone — label, destination, group and description all copied as-is.
-    // Only the slug differs (it's the unique tracking URL): reuse the original
-    // with the lowest free numeric suffix, e.g. pricing-deck -> pricing-deck-2.
+    // Clone destination, group and description; the copy gets a "<label> Copy#N"
+    // name and a matching slug suffix (N = lowest free number), e.g.
+    // "Globex resume" -> "Globex resume Copy#2" at globex-resume-2.
     const src = await env.DB.prepare(
       "SELECT label, destination, grp, note FROM links WHERE slug = ?"
     ).bind(slug).first();
     if (src) {
+      let n = 1;
       let newSlug = slug;
-      for (let n = 2; await env.DB.prepare("SELECT 1 FROM links WHERE slug = ?").bind(newSlug).first(); n++) {
+      while (await env.DB.prepare("SELECT 1 FROM links WHERE slug = ?").bind(newSlug).first()) {
+        n++;
         newSlug = `${slug}-${n}`;
       }
+      const newLabel = src.label ? `${src.label} Copy#${n}` : `Copy#${n}`;
       await env.DB.prepare(
         "INSERT INTO links (slug, label, destination, grp, created_at, note) VALUES (?,?,?,?,?,?)"
-      ).bind(newSlug, src.label, src.destination, src.grp, Date.now(), src.note).run();
+      ).bind(newSlug, newLabel, src.destination, src.grp, Date.now(), src.note).run();
     }
   }
   return withAuthCookie(redirectTo("/dashboard"), auth);
