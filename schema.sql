@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS events (
   ua       TEXT,
   referer  TEXT,
   country  TEXT,
-  is_bot   INTEGER NOT NULL DEFAULT 0    -- 1 = scanner/bot by user-agent signature
+  is_bot   INTEGER NOT NULL DEFAULT 0,   -- 1 = scanner/bot by user-agent signature
+  city     TEXT                          -- opener city (Cloudflare geo)
 );
 
 -- IPs (one-way hashes) whose opens should never be counted, e.g. your own devices.

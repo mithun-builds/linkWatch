@@ -118,6 +118,9 @@ async function logEvent(request, env, slug) {
     const ua = request.headers.get("user-agent") || "";
     const referer = request.headers.get("referer") || "";
     const country = request.headers.get("cf-ipcountry") || "";
+    // Cloudflare geo (present in production; absent locally).
+    const cf = request.cf || {};
+    const city = (cf.city || "").toString();
     const purpose =
       (request.headers.get("purpose") || request.headers.get("x-purpose") || "").toLowerCase();
 
@@ -131,9 +134,12 @@ async function logEvent(request, env, slug) {
     }
 
     await env.DB.prepare(
-      "INSERT INTO events (slug, ts, ip_hash, ua, referer, country, is_bot) VALUES (?,?,?,?,?,?,?)"
+      "INSERT INTO events (slug, ts, ip_hash, ua, referer, country, is_bot, city) VALUES (?,?,?,?,?,?,?,?)"
     )
-      .bind(slug, Date.now(), ipHash, ua.slice(0, 400), referer.slice(0, 300), country, isBot)
+      .bind(
+        slug, Date.now(), ipHash, ua.slice(0, 400), referer.slice(0, 300), country, isBot,
+        city.slice(0, 120)
+      )
       .run();
   } catch (_) {
     // Never let logging failures affect the redirect path.
@@ -247,12 +253,21 @@ async function initDb(env, auth) {
       grp TEXT, created_at INTEGER NOT NULL, shared_at INTEGER, note TEXT)`,
     `CREATE TABLE IF NOT EXISTS events (
       id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, ts INTEGER NOT NULL,
-      ip_hash TEXT, ua TEXT, referer TEXT, country TEXT, is_bot INTEGER NOT NULL DEFAULT 0)`,
+      ip_hash TEXT, ua TEXT, referer TEXT, country TEXT, is_bot INTEGER NOT NULL DEFAULT 0,
+      city TEXT)`,
     `CREATE TABLE IF NOT EXISTS excludes (ip_hash TEXT PRIMARY KEY, note TEXT, created_at INTEGER NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS idx_events_slug ON events (slug)`,
     `CREATE INDEX IF NOT EXISTS idx_events_ts ON events (ts)`,
   ];
   for (const s of stmts) await env.DB.prepare(s).run();
+  // Idempotent column migration for databases created before this field existed.
+  for (const col of ["city TEXT"]) {
+    try {
+      await env.DB.prepare(`ALTER TABLE events ADD COLUMN ${col}`).run();
+    } catch (_) {
+      // Column already exists — ignore.
+    }
+  }
   return withAuthCookie(redirectTo("/dashboard"), auth);
 }
 
@@ -353,7 +368,13 @@ async function removeExclude(env, auth, ipHash) {
 function parseUA(ua) {
   if (!ua) return "Unknown device";
   const u = ua.toLowerCase();
-  const device = /mobi|android|iphone|ipad|ipod/.test(u) ? "Mobile" : "Desktop";
+  // Tablet: iPads, and Android tablets (Android phones carry "mobile" in the
+  // UA, tablets don't). Everything else with a mobile token is a phone.
+  const device = /ipad|tablet|playbook|silk|kindle/.test(u) || (/android/.test(u) && !/mobile/.test(u))
+    ? "Tablet"
+    : /mobi|iphone|ipod/.test(u)
+    ? "Mobile"
+    : "Desktop";
   const br = /edg/.test(u)
     ? "Edge"
     : /chrome|crios/.test(u)
@@ -364,6 +385,16 @@ function parseUA(ua) {
     ? "Safari"
     : "";
   return br ? `${device} · ${br}` : device;
+}
+
+// Pretty source host from a referer URL, e.g. "https://mail.google.com/…" → "mail.google.com".
+function sourceOf(ref) {
+  if (!ref) return "";
+  try {
+    return new URL(ref).hostname.replace(/^www\./, "");
+  } catch (_) {
+    return "";
+  }
 }
 
 function botName(ua) {
@@ -377,7 +408,7 @@ async function eventsBySlug(env) {
   const rows =
     (
       await env.DB.prepare(
-        `SELECT e.slug, e.ts, e.ip_hash, e.ua, e.country, e.is_bot, r.shared_at
+        `SELECT e.slug, e.ts, e.ip_hash, e.ua, e.country, e.is_bot, e.referer, e.city, r.shared_at
          FROM events e JOIN links r ON r.slug = e.slug
          ORDER BY e.ts ASC`
       ).all()
@@ -435,7 +466,7 @@ async function dashboard(request, env, auth) {
           <span class="logo-chip"><span class="logo">${LOGO}</span></span>
           <div>
             <div class="wm">LinkWatch</div>
-            <div class="tag">Tracked links · open analytics</div>
+            <div class="tag">Tracked links · Open analytics</div>
           </div>
         </div>
         <div class="hero-actions">
@@ -625,11 +656,14 @@ function renderActivity(l, events) {
         : inWindow
         ? "Scanner window"
         : `Viewer ${viewerNo[e.ip_hash] || "?"}`;
+      const place = [e.city, e.country].filter(Boolean).join(" · ");
       const meta = e.is_bot
         ? "filtered · not counted"
-        : `${esc(parseUA(e.ua))}${e.country ? " · " + esc(e.country) : ""}`;
+        : [parseUA(e.ua), place].filter(Boolean).join(" · ");
+      const src = e.is_bot ? "" : sourceOf(e.referer);
+      const extras = e.is_bot ? "" : (src ? "via " + src : "");
       return `<li class="ev${isFiltered ? " filtered" : ""}${i >= SHOWN ? " ev-extra" : ""}"><span class="ev-dot"></span>
-        <div class="ev-main"><span class="ev-who">${esc(who)}</span><span class="ev-meta">${meta}</span></div>
+        <div class="ev-main"><span class="ev-who">${esc(who)}</span><span class="ev-meta">${esc(meta)}</span>${extras ? `<span class="ev-meta2">${esc(extras)}</span>` : ""}</div>
         <span class="ev-time rel" data-ts="${e.ts}">${fmtDateTime(e.ts)}</span></li>`;
     })
     .join("");
@@ -773,15 +807,15 @@ const ICON = {
 // Link-pill with a pulse running through it: the pill is the link, the pulse
 // line is the opens/activity over time.
 const LOGO = `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <rect x="2.5" y="9" width="27" height="14" rx="7" fill="none" stroke="currentColor" stroke-width="2.6"/>
-  <path d="M7.5 16 L11 16 L13.25 13.2 L16 16 L18.75 18.8 L21 16 L24.5 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="2.5" y="9" width="27" height="14" rx="7" fill="none" stroke="currentColor" stroke-width="2.6" transform="rotate(45 16 16)"/>
+  <path d="M7.5 16 L11 16 L13.25 13.2 L16 16 L18.75 18.8 L21 16 L24.5 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" transform="rotate(45 16 16)"/>
 </svg>`;
 
 // A legible badge version for the tab favicon (dark green badge, white mark).
 const FAVICON =
   "data:image/svg+xml," +
   encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1.5" y="1.5" width="29" height="29" rx="8.5" fill="#36513c"/><rect x="5" y="11" width="22" height="10" rx="5" fill="none" stroke="#ffffff" stroke-width="2.4"/><path d="M8 16 L12 16 L14 13.6 L16 16 L18 18.4 L20 16 L24 16" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1.5" y="1.5" width="29" height="29" rx="8.5" fill="#36513c"/><rect x="5" y="11" width="22" height="10" rx="5" fill="none" stroke="#ffffff" stroke-width="2.4" transform="rotate(45 16 16)"/><path d="M8 16 L12 16 L14 13.6 L16 16 L18 18.4 L20 16 L24 16" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="rotate(45 16 16)"/></svg>'
   );
 
 function tile(value, label, cls, icon) {
@@ -806,7 +840,7 @@ function page(title, inner) {
 <title>${esc(title)}</title>
 <link rel="icon" href="${FAVICON}">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
   /* Single light theme — sage/fern palette (DAD7CD · A3B18A · 588157) on white. */
   :root{
@@ -822,7 +856,7 @@ function page(title, inner) {
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--fg);
-    font-family:"Montserrat",-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+    font-family:"Instrument Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
     font-size:14.5px;line-height:1.55;padding:28px 20px 56px;-webkit-font-smoothing:antialiased;
     background-image:radial-gradient(1100px 380px at 50% -150px,#e9f2e2 0%,rgba(255,255,255,0) 68%);background-repeat:no-repeat}
   a{color:var(--accent);text-decoration:none}
@@ -844,7 +878,7 @@ function page(title, inner) {
   .logo{width:30px;height:30px;flex:0 0 auto;color:var(--logo-mark)}
   .logo svg{width:100%;height:100%}
   .logo-chip.sm .logo{width:27px;height:27px}
-  .wm{font-size:22px;font-weight:700;letter-spacing:-.025em;line-height:1.1}
+  .wm{font-family:"Space Grotesk",-apple-system,sans-serif;font-size:22px;font-weight:700;letter-spacing:-.025em;line-height:1.1}
   .tag{font-size:12.5px;color:var(--muted);margin-top:3px;letter-spacing:.01em}
   .hero-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
   .hero .wm{color:#fff}
@@ -894,7 +928,7 @@ function page(title, inner) {
   .tile-ic{width:38px;height:38px;flex:0 0 auto;border-radius:11px;display:flex;align-items:center;justify-content:center;
     background:var(--accent-soft);color:var(--accent)}
   .tile-ic svg{width:18px;height:18px}
-  .tile-n{font-size:30px;font-weight:700;letter-spacing:-.035em;line-height:1}
+  .tile-n{font-family:"Space Grotesk",-apple-system,sans-serif;font-size:30px;font-weight:700;letter-spacing:-.035em;line-height:1}
   .tile-l{font-size:11.5px;color:var(--muted);margin-top:6px;text-transform:uppercase;letter-spacing:.07em;font-weight:500}
   .tile.good .tile-n{color:var(--ok)} .tile.good .tile-ic{background:#e7f0e1;color:var(--ok)}
   .tile.warn .tile-n{color:var(--warn)} .tile.warn .tile-ic{background:#f0f0dc;color:var(--warn)}
@@ -1013,7 +1047,7 @@ function page(title, inner) {
   .mid-arrow{color:var(--muted);display:flex;flex:0 0 auto}
   .mid-arrow svg{width:15px;height:15px}
   .lcard-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;border-top:1px solid var(--line);padding-top:14px}
-  .stat .s-n{font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .stat .s-n{font-family:"Space Grotesk",-apple-system,sans-serif;font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .stat .s-n.hit{color:var(--ok)}.stat .s-n.zero{color:var(--line2)}
   .stat .s-n.sm{font-size:15px;font-weight:600}
   .stat .s-l{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-top:5px;font-weight:500}
@@ -1036,6 +1070,7 @@ function page(title, inner) {
   .ev-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
   .ev-who{font-size:12.5px;font-weight:600}
   .ev-meta{font-size:11px;color:var(--muted)}
+  .ev-meta2{font-size:10.5px;color:var(--muted);opacity:.8;margin-top:1px}
   .ev-time{font-size:11px;color:var(--muted);white-space:nowrap}
   .showmore{margin-top:8px;border:none;background:none;color:var(--accent);font-family:inherit;font-size:12px;font-weight:600;cursor:pointer;padding:4px 2px}
   .showmore:hover{text-decoration:underline}
