@@ -557,7 +557,7 @@ function renderCard(l, a, events, groups) {
         </div>
       </div>
     </div>
-    ${l.note ? `<div class="lcard-desc" data-desc hidden>${esc(l.note)}</div>` : ""}
+    ${l.note ? `<div class="lcard-desc" data-desc hidden><span class="desc-l">Description</span>${esc(l.note)}</div>` : ""}
     <div class="lcard-rule"></div>
     <div class="lcard-mid">
       <button class="copy" data-copy="${esc(linkPath)}" title="Copy tracked link"><span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span><code>/l/${esc(l.slug)}</code></button>
@@ -972,6 +972,7 @@ function page(title, inner) {
   .lcard-title .dot{display:inline-block;vertical-align:middle;margin:0 9px 2px 0}
   .lcard .lbl{font-weight:600;font-size:15px;line-height:1.35}
   .lcard-desc{font-size:12.5px;color:#555b61;line-height:1.5;overflow-wrap:anywhere;background:#f1f2f4;border:1px solid #e6e8eb;border-radius:8px;padding:9px 12px}
+  .desc-l{display:block;font-size:9.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600;margin-bottom:3px}
   .icon-btn[data-desc-toggle][aria-expanded="true"]{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
   .lcard-rule{height:1px;background:var(--line);margin:-1px 0}
   .lcard-act{display:flex;align-items:center;justify-content:space-between;gap:10px}
