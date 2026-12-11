@@ -562,7 +562,7 @@ function renderCard(l, a, events, groups) {
     <div class="lcard-mid">
       <button class="copy" data-copy="${esc(linkPath)}" title="Copy tracked link">
         <span class="chip-l">Tracked link</span>
-        <span class="copy-val"><span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span><code>/l/${esc(l.slug)}</code></span>
+        <span class="copy-val"><code>/l/${esc(l.slug)}</code><span class="ci">${ICON.copy}</span><span class="ck">${ICON.check}</span></span>
       </button>
       <span class="mid-arrow">${ICON.arrowRight}</span>
       <a class="destlink" href="${dest}" target="_blank" rel="noreferrer noopener" title="${dest}">
@@ -920,7 +920,7 @@ function page(title, inner) {
     border-radius:8px;padding:7px 11px;font-size:12px;cursor:pointer;transition:.14s;font-family:inherit}
   .copy:hover{color:var(--accent);border-color:var(--line2)}
   .copy svg{width:13px;height:13px}
-  .copy code{font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .copy code{flex:1 1 auto;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .copy .ck{display:none;color:var(--ok)}
   .copy.done{color:var(--ok);border-color:var(--ok)}
   .copy.done .ci{display:none}.copy.done .ck{display:block}
@@ -928,7 +928,7 @@ function page(title, inner) {
   .destlink{display:flex;flex-direction:column;align-items:stretch;gap:4px;flex:1 1 0;min-width:0;background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:7px 11px;color:var(--fg);font-size:12px}
   .destlink:hover{color:var(--accent);border-color:var(--line2)}
   .destlink svg{flex:0 0 auto;color:var(--muted)}
-  .dhost{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .dhost{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .destlink svg{width:13px;height:13px;color:var(--muted);flex:0 0 auto}
   .destlink:hover{color:var(--accent);text-decoration:none}
   .editform{display:none;align-items:center;gap:6px}
