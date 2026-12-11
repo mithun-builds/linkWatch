@@ -978,7 +978,7 @@ function page(title, inner) {
   .actbtns{display:flex;align-items:center;gap:6px;flex:0 0 auto}
   .grpform{margin:0;display:flex;flex:1 1 auto;min-width:0}
   .grpsel{appearance:none;-webkit-appearance:none;height:34px;box-sizing:border-box;width:100%;min-width:0;border:1px solid var(--line);border-radius:10px;color:var(--muted);background-color:#fff;font-family:inherit;font-size:12px;font-weight:500;padding:0 26px 0 12px;cursor:pointer;transition:.16s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:var(--shadow-sm);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4L5 6.5L7.5 4' fill='none' stroke='%236b7a6e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center}
-  .grpsel.set{color:var(--accent);background-color:var(--accent-soft);border-color:transparent}
+  .grpsel.set{color:var(--fg)}
   .grpsel:hover{border-color:var(--line2);color:var(--accent)}
   .grpsel:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
   .lcard-chips{display:flex;flex-wrap:wrap}
